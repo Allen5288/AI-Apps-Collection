@@ -30,6 +30,12 @@ dependency — `pip install httpx` — not an app dependency). If httpx
 is missing, the script falls back to calling the endpoint function
 directly, which runs the same retriever + composer code minus HTTP
 serialisation. No new app dependencies, no API keys, no LLM.
+
+Commit 5 records the provider that answered each question
+(`/ask` returns `provider`: "azure" | "groq" | "template"), so a
+swap is judged on the numbers the provider actually produced. With
+no provider configured the eval measures retrieval + the template
+composer — the same baseline the swap has to hold.
 """
 
 from __future__ import annotations
@@ -163,6 +169,7 @@ def main() -> int:
     fallback_ok = 0
     fallback_total = 0
     faithfulness_failures = 0
+    providers: set[str] = set()
     results = []
 
     for row in questions:
@@ -171,6 +178,7 @@ def main() -> int:
         payload = call_ask(client, body)
         cited = [c["id"] for c in payload["citations"]]
         answer = payload["answer"]
+        providers.add(payload.get("provider", "template"))
 
         entry = {"question": row["question"], "cited": cited,
                  "fallback": payload["fallback"]}
@@ -206,7 +214,9 @@ def main() -> int:
         results.append(entry)
 
     mean_recall = sum(recalls) / len(recalls) if recalls else 1.0
-    print(f"\nAnswerable questions: {answerable}")
+    provider = sorted(providers)[0] if len(providers) == 1 else "mixed"
+    print(f"\nProvider: {provider}")
+    print(f"Answerable questions: {answerable}")
     print(f"Mean Recall@3: {mean_recall:.2f} "
           f"(top-1 correct {top1_correct}/{answerable})")
     print(f"Fallback correct: {fallback_ok}/{fallback_total}")
@@ -230,7 +240,8 @@ def main() -> int:
         out_path = Path(args.out)
         out_path.parent.mkdir(parents=True, exist_ok=True)
         out_path.write_text(json.dumps(
-            {"mean_recall": round(mean_recall, 3),
+            {"provider": provider,
+             "mean_recall": round(mean_recall, 3),
              "top1_correct": top1_correct,
              "answerable": answerable,
              "fallback": f"{fallback_ok}/{fallback_total}",

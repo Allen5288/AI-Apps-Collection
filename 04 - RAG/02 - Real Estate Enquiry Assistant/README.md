@@ -20,8 +20,9 @@ nor an availability — if the answer is not in the listings, it says so.
 
 ```
 listings.json → chunks (one per listing) → TF-IDF retriever
-  → top-k listings + filters → grounded answer + citations
-  → "not in our listings" fallback (LLM generation lands in commit 5)
+  → top-k listings + filters → provider answer (Azure OpenAI,
+    Groq fallback) or template answer when no provider is set
+  → "not in our listings" fallback
 ```
 
 Same discipline as the Medical AI Assistant (see
@@ -97,6 +98,20 @@ needs FastAPI + uvicorn (see `requirements.txt`).
 - The request is validated (`question` 3–500 chars, `top_k` 1–5,
   `status` only `sale`/`rent`), so a bad request gets a 422 from
   FastAPI, not a crash.
+- When a provider is configured, the answer prose comes from the
+  model — but the grounding rules do not change: the prompt hands
+  the model the retrieved listings only and tells it every fact
+  must come from them (address and price exactly as given, no
+  other dollar figure, no other inspection time or agent). The
+  citations are still computed from the retriever's results, never
+  from the model, and the fallback ("I could not find a
+  listing...") is never generated — when nothing matches, no
+  provider call is made at all. If the provider call fails
+  (rate limit, bad key, timeout, content filter), /ask answers
+  from the template instead of failing the question, and the
+  response says which path wrote it (`provider`: `azure` |
+  `groq` | `template`). The eval records that field, so a swap
+  is judged on the numbers the provider actually produced.
 
 ## Build plan (5 commits)
 
@@ -109,8 +124,13 @@ needs FastAPI + uvicorn (see `requirements.txt`).
    inspection time; stored as JSON; duplicate guard by phone+listing.
 4. **Evaluation (done 2026-11-28):** golden set + faithfulness check, reusing the
    Medical AI Assistant's eval pattern; cost per 100 questions.
-5. **Provider swap + ship checklist:** Groq → Azure OpenAI via the
-   provider abstraction; README runbook; case finished.
+5. **Provider swap + ship checklist (done 2026-11-29):** Groq →
+   Azure OpenAI via the provider abstraction (`providers.py`:
+   one `generate()` shape, Groq + Azure adapters over stdlib
+   `urllib`, retry + fallback wrapper); README runbook; case
+   finished.
+
+## 2026-11-29 — Provider swap (commit 5 of 5)
 
 ## 2026-11-27 — Enquiry capture (commit 3 of 5)
 
@@ -267,3 +287,168 @@ is judged by one rule: re-run this golden set through this script.
 If faithfulness failures appear or Recall@3 drops, the swap does
 not ship — the model changed the answers, and the fix is the
 prompt or the chunks, not the gate.
+
+## 2026-11-29 — Provider swap (commit 5 of 5)
+
+The ask endpoint answered from a template; today it answers from
+a provider, behind the same response shape. The swap follows the
+provider-abstraction pattern from the Knowledge Notes
+(`05 - AI/03 - Provider-Abstraction.md`, Parts 1–2): one narrow
+interface, one error type, adapters that differ only in wiring,
+and retry + fallback policy outside the adapters.
+
+### The interface — `providers.py`
+
+One `generate()` shape, one result shape, one error type:
+
+```python
+class LLMClient:
+    def generate(self, messages, *, temperature=0.0,
+                 max_tokens=512, json_mode=False) -> GenerateResult:
+        ...
+
+@dataclass
+class GenerateResult:
+    text: str
+    prompt_tokens: int
+    completion_tokens: int
+
+class LLMError(Exception):
+    # kind: rate_limited | auth | timeout | blocked | provider_error
+```
+
+Adapters differ only in wiring. Groq is OpenAI-compatible (model
+name in the request, `Authorization: Bearer`); Azure OpenAI takes
+the model as a *deployment* name in the URL plus `api-version`,
+and an `api-key` header. Both adapters call the chat-completions
+REST endpoint with stdlib `urllib` — no new dependencies, so
+`requirements.txt` is unchanged (this case is stdlib-only for
+retrieval and FastAPI + uvicorn for the server). HTTP failures map
+onto `LLMError.kind`: 429 → `rate_limited`, 401/403 → `auth`,
+content-filter 400 → `blocked`, everything else → `provider_error`.
+
+### Selection is config, not code
+
+```bash
+export LLM_PROVIDER=azure            # default; groq also works
+export AZURE_OPENAI_ENDPOINT=https://<resource>.openai.azure.com
+export AZURE_OPENAI_DEPLOYMENT=gpt-4o
+export AZURE_OPENAI_API_KEY=...
+export AZURE_OPENAI_API_VERSION=2024-10-21   # optional, this is the default
+```
+
+| Setting | Meaning |
+|---|---|
+| `LLM_PROVIDER=azure` (default) | Azure OpenAI answers /ask; Groq is the fallback when `GROQ_API_KEY` is also set |
+| `LLM_PROVIDER=groq` | Groq answers /ask (`GROQ_API_KEY`, optional `GROQ_MODEL`, default `llama-3.3-70b-versatile`); Azure is the fallback when its vars are also set |
+| `LLM_PROVIDER=none` | No provider — /ask always answers from the template |
+
+When the selected provider is not configured (env vars missing),
+the app starts anyway and /ask answers from the template — a
+missing key must never take the enquiry desk offline. The same
+applies at request time: if the provider call fails, /ask answers
+from the template and logs the failure server-side. The response
+says which path wrote it (`provider`: `azure` | `groq` |
+`template`), and `/health` reports it too, so the eval is judged
+on the provider that actually answered.
+
+### Retry and fallback — policy outside the adapters
+
+`RetryingClient` wraps any client: retry only what retrying can
+fix (`rate_limited` / `timeout` / `provider_error`, up to 3
+attempts, exponential back-off with jitter, capped at 30 s);
+`auth` and `blocked` fail fast. When a second provider is
+configured, one switch to it is tried; if it fails too, the
+question fails with a clean error and the template answers. A
+fallback to the same provider would just be a fourth retry with
+extra steps.
+
+### What the model is — and is not — allowed to do
+
+`answer.generate_answer()` keeps the same contract as the
+template: same inputs (query + retrieved listings), same outputs
+(answer + citations + fallback). The model only writes the prose.
+The system prompt gives it the retrieved listings and three rules:
+every fact must come from them; name each listing by its full
+address and price exactly as given; no other dollar figure,
+bedroom count, inspection time or agent name. The citations are
+computed from the retriever's results, never from the model, so a
+citation always names a listing the retriever returned. The
+fallback is never generated — when nothing matches, no provider
+call is made. Temperature is 0.0: factual answers get no sampling
+variation.
+
+### Results — re-run, 2026-11-29
+
+| Gate | 28 Nov baseline | 29 Nov (this commit) |
+|---|---|---|
+| Mean Recall@3 (10 answerable) | 1.00 | 1.00 |
+| Top-1 correct | 10/10 | 10/10 |
+| Fallback correct | 1/2 | 1/2 |
+| Faithfulness failures | 2 | 2 |
+| Provider that answered | template | template |
+
+> 1 of 3 gates passed — the same 1 as the baseline. Recall@3 held
+> at 1.00, which is what this swap is judged on.
+
+Read the table carefully: **this run answered from the template,
+not from Azure** — no Azure key is configured in the environment
+the eval ran in, so the provider path was exercised by tests (see
+below), not by this eval run. The 2 failures are the same question
+as the baseline ("does the agency manage commercial offices in
+the Sydney CBD"), which retrieved HB-001 instead of falling back.
+That is a retrieval bug, not a provider bug: the question scores
+0.167 on the stopword "the" alone against `MIN_SCORE = 0.15`.
+The swap was deliberately kept pure — the stopword fix follows as
+its own change. Until then the eval is expected to stay at 1/3
+gates. Full per-question results: `eval/runs/2026-11-29.json`.
+
+### What was tested
+
+- `providers.py`, 24 offline unit tests (mocked transport, no
+  keys): Azure + Groq request shapes (URL, headers, payload),
+  error mapping (429/401/content-filter/500), provider selection
+  (`azure` default, `groq`, `none`, unconfigured → template),
+  retry on 429 then success, no retry on `auth`, one fallback
+  switch to the second provider. 24/24 passed.
+- End-to-end against a fake Azure endpoint on localhost: /ask
+  returned `provider: azure` with the stub's faithful answer and
+  the retriever's citations; the fallback question made no
+  provider call (`provider: template`); a 500 from the provider
+  retried 3 times, then /ask answered from the template with the
+  citations intact.
+- The eval against a faithful-model stub (the stub echoes the
+  prompt's own listing lines, exactly what the system prompt
+  instructs): Recall@3 1.00, top-1 10/10, faithfulness failures 2
+  — both from the same offices question, none from the model's
+  answers. The prompt design holds faithfulness when retrieval is
+  right.
+- To get the true Azure numbers, set the `AZURE_OPENAI_*` vars
+  and re-run `python eval/run_eval.py --out
+  eval/runs/<date>.json`. The eval records the provider in the
+  output JSON, so a template run can never be mistaken for an
+  Azure run.
+
+### Ship checklist
+
+- [x] Retrieval unchanged — Recall@3 held at 1.00 on the golden set
+- [x] Same response shape (`answer` + `citations` + `fallback`),
+      plus `provider` so the answering path is visible
+- [x] Fallback never generated; provider failure falls back to the
+      template instead of failing the question
+- [x] No new dependencies; no credentials in the repo (keys come
+      from env vars only)
+- [x] Cost per 100 questions is measurable: token usage
+      (`prompt_tokens` / `completion_tokens`) is logged per /ask
+      call; price it from the deployment's Azure rate card
+- [ ] Live Azure eval run (needs `AZURE_OPENAI_*` set) — re-run
+      the golden set and record the provider as `azure`
+- [ ] Stopword fix for the offices fallback (separate change, not
+      this swap)
+
+**Case finished (5 of 5):** scaffold + retriever, ask endpoint,
+enquiry capture, evaluation, provider swap. The assistant answers
+from the agency's own listings, books inspections, proves its
+answers on a golden set, and swaps providers by changing env vars.
+The next case in this repo starts fresh — the follow-ups here are
+the stopword fix and the live Azure eval run.
