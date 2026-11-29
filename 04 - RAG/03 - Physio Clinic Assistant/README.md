@@ -1,0 +1,78 @@
+# Physio Clinic Assistant — RAG for a Sydney physiotherapy clinic
+
+A retrieval-augmented assistant for a small Sydney physiotherapy
+clinic ("Harbourline Physio" — fictional). It answers patient
+questions from the clinic's own treatment documents, and books
+initial consultations. It never invents a price, a session length
+nor a recovery timeline — if the answer is not in the clinic's
+documents, it says so.
+
+## What it does for the business
+
+- Answers after-hours questions ("how long is a first visit for
+  lower back pain?", "do you treat runner's knee?") without a
+  receptionist on the phone.
+- Qualifies enquiries: body part, session type and budget are
+  captured before the clinic calls back.
+- Routes consultation bookings to the right practitioner, with
+  the condition attached — no more "which injury was that?".
+
+## How it works
+
+```
+conditions.json → chunks (one per condition) → TF-IDF retriever
+  → top-k conditions + filters → provider answer (Azure OpenAI,
+    Groq fallback) or template answer when no provider is set
+  → "not in our conditions" fallback
+```
+
+Same discipline as the Medical AI Assistant (see
+`01 - Medical AI Assistant/EVALUATION.md`) and the finished Real
+Estate Enquiry Assistant (`02 - Real Estate Enquiry Assistant`):
+a golden test set, faithfulness checking, and cost measured per
+100 questions before any provider swap is judged.
+
+## Data
+
+`data/conditions.json` — 6 synthetic conditions and treatments.
+All conditions, prices, practitioners and session lengths are
+invented for this case; no real patient data is used. Swap in the
+clinic's real service list by keeping the same fields.
+
+| Field | Meaning |
+|---|---|
+| id, condition, body_part | Which injury / area |
+| session_type | `initial` consult or `follow-up` |
+| duration_min, price_aud | Session length and price |
+| description, suitable_for | What the retriever searches |
+| practitioner | Who the booking goes to |
+
+## Run it (day 1 — scaffold + retriever)
+
+```bash
+cd "04 - RAG/03 - Physio Clinic Assistant"
+python retrieval.py "lower back pain first visit"
+python retrieval.py "shoulder pain" --body-part shoulder --top-k 2
+python retrieval.py "knee pain" --session-type initial --max-price 120
+```
+
+## Build plan
+
+1. **Scaffold + retriever (done 2026-11-30):** README, 6 synthetic
+   conditions in `data/conditions.json`, `retrieval.py` (stdlib
+   TF-IDF + body-part / session-type / price filters).
+2. **Ask endpoint:** FastAPI `POST /ask` — grounded answer with
+   citations + "not in our conditions" fallback.
+3. **Booking capture:** `POST /bookings` — name, AU mobile,
+   condition must exist, session must match the condition's type;
+   duplicate guard by phone+condition.
+4. **Evaluation:** golden set + eval script, in the style of the
+   finished Real Estate case.
+5. **Provider swap:** Groq → Azure OpenAI, re-run the golden set,
+   then the case is finished.
+
+## What I will add next
+
+- Day 2: the `/ask` endpoint (`app.py`, `answer.py`), same shape
+  as the Real Estate case — retrieve, grounded answer with
+  citations, fallback when nothing matches.
