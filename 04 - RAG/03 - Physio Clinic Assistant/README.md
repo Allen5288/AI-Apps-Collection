@@ -10,12 +10,12 @@ documents, it says so.
 ## What it does for the business
 
 - Answers after-hours questions ("how long is a first visit for
-lower back pain?", "do you treat runner's knee?") without a
-receptionist on the phone.
+  lower back pain?", "do you treat runner's knee?") without a
+  receptionist on the phone.
 - Qualifies enquiries: body part, session type and budget are
-captured before the clinic calls back.
+  captured before the clinic calls back.
 - Routes consultation bookings to the right practitioner, with
-the condition attached — no more "which injury was that?".
+  the condition attached — no more "which injury was that?".
 
 ## How it works
 
