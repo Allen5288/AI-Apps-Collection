@@ -10,12 +10,12 @@ documents, it says so.
 ## What it does for the business
 
 - Answers after-hours questions ("how long is a first visit for
-  lower back pain?", "do you treat runner's knee?") without a
-  receptionist on the phone.
+lower back pain?", "do you treat runner's knee?") without a
+receptionist on the phone.
 - Qualifies enquiries: body part, session type and budget are
-  captured before the clinic calls back.
+captured before the clinic calls back.
 - Routes consultation bookings to the right practitioner, with
-  the condition attached — no more "which injury was that?".
+the condition attached — no more "which injury was that?".
 
 ## How it works
 
@@ -47,10 +47,27 @@ clinic's real service list by keeping the same fields.
 | description, suitable_for | What the retriever searches |
 | practitioner | Who the booking goes to |
 
-## Run it (day 1 — scaffold + retriever)
+## Run it (day 2 — ask endpoint)
 
 ```bash
 cd "04 - RAG/03 - Physio Clinic Assistant"
+pip install -r requirements.txt
+uvicorn app:app --reload        # -> http://127.0.0.1:8000/docs
+```
+
+```bash
+curl -X POST http://127.0.0.1:8000/ask \
+  -H "Content-Type: application/json" \
+  -d '{"question": "lower back pain first visit"}'
+curl -X POST http://127.0.0.1:8000/ask \
+  -H "Content-Type: application/json" \
+  -d '{"question": "shoulder pain", "body_part": "shoulder"}'
+curl http://127.0.0.1:8000/health
+```
+
+The retriever still works on its own, exactly as on day 1:
+
+```bash
 python retrieval.py "lower back pain first visit"
 python retrieval.py "shoulder pain" --body-part shoulder --top-k 2
 python retrieval.py "knee pain" --session-type initial --max-price 120
@@ -61,8 +78,7 @@ python retrieval.py "knee pain" --session-type initial --max-price 120
 1. **Scaffold + retriever (done 2026-11-30):** README, 6 synthetic
    conditions in `data/conditions.json`, `retrieval.py` (stdlib
    TF-IDF + body-part / session-type / price filters).
-2. **Ask endpoint:** FastAPI `POST /ask` — grounded answer with
-   citations + "not in our conditions" fallback.
+2. **Ask endpoint (done 2026-12-01):** FastAPI `POST /ask` (`app.py`, `answer.py`) — grounded answer with citations + "not in our conditions" fallback. MIN_SCORE 0.15, measured on the 6-condition set: genuine questions 0.42+, unrelated tops out at 0.148. Tested with TestClient (back pain -> PH-001, shoulder filter -> PH-002, unrelated -> fallback, 422s work).
 3. **Booking capture:** `POST /bookings` — name, AU mobile,
    condition must exist, session must match the condition's type;
    duplicate guard by phone+condition.
@@ -73,6 +89,4 @@ python retrieval.py "knee pain" --session-type initial --max-price 120
 
 ## What I will add next
 
-- Day 2: the `/ask` endpoint (`app.py`, `answer.py`), same shape
-  as the Real Estate case — retrieve, grounded answer with
-  citations, fallback when nothing matches.
+- Day 3: booking capture (`POST /bookings`) — name, AU mobile, condition must exist, session must match the condition's type; duplicate guard by phone+condition.
