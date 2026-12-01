@@ -47,7 +47,7 @@ clinic's real service list by keeping the same fields.
 | description, suitable_for | What the retriever searches |
 | practitioner | Who the booking goes to |
 
-## Run it (day 2 — ask endpoint)
+## Run it (day 3 — ask + bookings)
 
 ```bash
 cd "04 - RAG/03 - Physio Clinic Assistant"
@@ -65,6 +65,15 @@ curl -X POST http://127.0.0.1:8000/ask \
 curl http://127.0.0.1:8000/health
 ```
 
+```bash
+curl -X POST http://127.0.0.1:8000/bookings \
+  -H "Content-Type: application/json" \
+  -d '{"name": "Norah", "phone": "0412 345 678", "condition_id": "PH-001", "session_type": "initial"}'
+curl http://127.0.0.1:8000/bookings
+```
+
+A second booking for the same phone + condition returns 409; a landline, an unknown condition, or a session type that does not match the condition returns 422.
+
 The retriever still works on its own, exactly as on day 1:
 
 ```bash
@@ -79,9 +88,12 @@ python retrieval.py "knee pain" --session-type initial --max-price 120
    conditions in `data/conditions.json`, `retrieval.py` (stdlib
    TF-IDF + body-part / session-type / price filters).
 2. **Ask endpoint (done 2026-12-01):** FastAPI `POST /ask` (`app.py`, `answer.py`) — grounded answer with citations + "not in our conditions" fallback. MIN_SCORE 0.15, measured on the 6-condition set: genuine questions 0.42+, unrelated tops out at 0.148. Tested with TestClient (back pain -> PH-001, shoulder filter -> PH-002, unrelated -> fallback, 422s work).
-3. **Booking capture:** `POST /bookings` — name, AU mobile,
-   condition must exist, session must match the condition's type;
-   duplicate guard by phone+condition.
+3. **Booking capture (done 2026-12-02):** `POST /bookings`
+   (`bookings.py`, wired into `app.py`) — name, AU mobile
+      (normalised to +61), condition must exist, session must match
+      the condition's type; duplicate guard by phone+condition (409);
+   `GET /bookings` agent view; JSON store with atomic writes.
+   Tested with TestClient (201 / 409 / 422s, /ask still works).
 4. **Evaluation:** golden set + eval script, in the style of the
    finished Real Estate case.
 5. **Provider swap:** Groq → Azure OpenAI, re-run the golden set,
@@ -89,4 +101,5 @@ python retrieval.py "knee pain" --session-type initial --max-price 120
 
 ## What I will add next
 
-- Day 3: booking capture (`POST /bookings`) — name, AU mobile, condition must exist, session must match the condition's type; duplicate guard by phone+condition.
+- Day 4: evaluation — golden set + eval script, in the style of
+  the finished Real Estate case.
