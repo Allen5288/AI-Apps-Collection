@@ -27,11 +27,13 @@ from __future__ import annotations
 
 import json
 import sys
+from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
 from answer import compose_answer, generate_answer
+from bookings import BookingRequest, BookingStore, prepare_booking
 from retrieval import DATA_PATH, Retriever
 
 app = FastAPI(title="Physio Clinic Assistant")
@@ -43,6 +45,11 @@ def _load_retriever() -> Retriever:
 
 
 RETRIEVER = _load_retriever()
+
+# Bookings live in data/bookings.json, via the BookingStore (atomic
+# writes, duplicate guard). The store is created here, at import, so
+# the endpoints below stay thin: validate, store, return.
+BOOKING_STORE = BookingStore(Path(__file__).parent / "data" / "bookings.json")
 
 # The LLM provider for /ask, built once at import. None until day 5
 # adds providers.py — /ask then answers from the template composer.
@@ -98,6 +105,30 @@ def health() -> dict:
         "conditions": len(RETRIEVER.conditions),
         "provider": PROVIDER_NAME,
     }
+
+
+@app.post("/bookings", status_code=201)
+def create_booking(body: BookingRequest) -> dict:
+    record, error = prepare_booking(RETRIEVER.conditions, body)
+    if error == "bad-phone":
+        raise HTTPException(status_code=422, detail="phone must be an Australian mobile (04xx xxx xxx)")
+    if error == "unknown-condition":
+        raise HTTPException(status_code=422, detail=f"unknown condition: {body.condition_id}")
+    if error == "session-mismatch":
+        raise HTTPException(status_code=422, detail="session_type does not match the condition")
+    saved = BOOKING_STORE.add(record)
+    if saved is None:
+        raise HTTPException(
+            status_code=409,
+            detail="this phone already has a booking for this condition",
+        )
+    return saved
+
+
+@app.get("/bookings")
+def list_bookings() -> dict:
+    """The clinic's view: every booking, oldest first."""
+    return {"bookings": BOOKING_STORE.list()}
 
 
 @app.post("/ask", response_model=AskResponse)
