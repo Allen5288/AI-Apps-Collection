@@ -82,6 +82,60 @@ python retrieval.py "shoulder pain" --body-part shoulder --top-k 2
 python retrieval.py "knee pain" --session-type initial --max-price 120
 ```
 
+## Day 4 — evaluation: the golden set (2026-12-03)
+
+`eval/golden.jsonl` — 20 questions: 17 answerable, 3 unanswerable.
+Each answerable question names the condition that must be
+retrieved, what a correct answer must say, and what it must never
+claim (no invented price, no recovery timeline, no practitioner
+other than the one on the condition). The 3 unanswerable ones —
+home visits, a castle with a moat, acupuncture — are services the
+clinic does not list; the right answer is the fallback, not a
+guess. The questions are written in the patient's own words ("I
+sit at a desk all day…", "when gripping a kettle"), not the
+clinic's terminology, because that is what the retriever will
+actually see.
+
+`eval/score_recall.py` — stdlib-only Recall@5 scorer. It imports
+the case's own `retrieval.py`, runs every question through it, and
+reports whether a relevant condition is in the top 5, the rank of
+the first relevant condition, and whether each unanswerable
+question stays under MIN_SCORE (0.15, the same number as
+`app.py`). It exits non-zero unless Recall@5 is 1.0 and every
+unanswerable question passes — a failing question means fix the
+question, the data, or the retriever, never the threshold.
+
+```bash
+python eval/score_recall.py          # Recall@5 + unanswerable check
+python eval/score_recall.py --top-k 3
+```
+
+Results, 3 Dec 2026:
+
+- Recall@5: 17/17 = 1.000. Recall@3 is 17/17 too. Every relevant
+  condition ranks first (mean rank 1.00).
+- Lowest genuine top score: 0.264 ("do you treat headaches" →
+  PH-005). The retriever is comfortable on real phrasing, including
+  the price question ("how much does a first visit cost for knee
+  pain" → PH-003, 0.334) and the practitioner question ("who treats
+  shoulder pain" → PH-002, 0.386).
+- One question carries filters (`max_price` 100 + `session_type`
+  initial) and still ranks PH-003 first: the filters prune before
+  ranking, as designed.
+- Unanswerable: 3/3 pass. Home visits 0.089, acupuncture 0.096,
+  "can you tell me about a castle with a moat" 0.123. The bare
+  phrase "castle with a moat" scores 0.148 — still under 0.15, but
+  by 0.002. That is the thinnest margin in the set, and the reason
+  the threshold is a property of this 6-condition corpus, not a
+  constant to carry to a bigger one.
+
+What this does not measure: the answer prose.
+`acceptable_answer` and `must_not` are recorded in the golden set
+as the rubric for day 5 — when the provider swap lands, the same
+20 questions get re-run and the answers are checked against those
+fields, so the swap is judged on whether answers got better or
+worse, not on whether the model sounds confident.
+
 ## Build plan
 
 1. **Scaffold + retriever (done 2026-11-30):** README, 6 synthetic
@@ -94,12 +148,15 @@ python retrieval.py "knee pain" --session-type initial --max-price 120
       the condition's type; duplicate guard by phone+condition (409);
    `GET /bookings` agent view; JSON store with atomic writes.
    Tested with TestClient (201 / 409 / 422s, /ask still works).
-4. **Evaluation:** golden set + eval script, in the style of the
-   finished Real Estate case.
+4. **Evaluation (done 2026-12-03):** golden set
+   (`eval/golden.jsonl`, 20 questions) + stdlib Recall@5 scorer
+   (`eval/score_recall.py`): Recall@5 17/17, every relevant
+   condition rank 1, unanswerable 3/3 under MIN_SCORE 0.15. Answer
+   rubric (`acceptable_answer` / `must_not`) recorded for day 5.
 5. **Provider swap:** Groq → Azure OpenAI, re-run the golden set,
-   then the case is finished.
+   measure cost per 100 questions, then the case is finished.
 
 ## What I will add next
 
-- Day 4: evaluation — golden set + eval script, in the style of
-  the finished Real Estate case.
+- Day 5: provider swap (Groq → Azure OpenAI), re-run the golden
+  set, cost per 100 questions — then the case is finished.
