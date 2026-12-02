@@ -144,8 +144,8 @@ worse, not on whether the model sounds confident.
 2. **Ask endpoint (done 2026-12-01):** FastAPI `POST /ask` (`app.py`, `answer.py`) — grounded answer with citations + "not in our conditions" fallback. MIN_SCORE 0.15, measured on the 6-condition set: genuine questions 0.42+, unrelated tops out at 0.148. Tested with TestClient (back pain -> PH-001, shoulder filter -> PH-002, unrelated -> fallback, 422s work).
 3. **Booking capture (done 2026-12-02):** `POST /bookings`
    (`bookings.py`, wired into `app.py`) — name, AU mobile
-   (normalised to +61), condition must exist, session must match
-   the condition's type; duplicate guard by phone+condition (409);
+     (normalised to +61), condition must exist, session must match
+     the condition's type; duplicate guard by phone+condition (409);
    `GET /bookings` agent view; JSON store with atomic writes.
    Tested with TestClient (201 / 409 / 422s, /ask still works).
 4. **Evaluation (done 2026-12-03):** golden set
