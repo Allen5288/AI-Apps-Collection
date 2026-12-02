@@ -10,20 +10,20 @@ documents, it says so.
 ## What it does for the business
 
 - Answers after-hours questions ("how long is a first visit for
- lower back pain?", "do you treat runner's knee?") without a
- receptionist on the phone.
+  lower back pain?", "do you treat runner's knee?") without a
+  receptionist on the phone.
 - Qualifies enquiries: body part, session type and budget are
- captured before the clinic calls back.
+  captured before the clinic calls back.
 - Routes consultation bookings to the right practitioner, with
- the condition attached — no more "which injury was that?".
+  the condition attached — no more "which injury was that?".
 
 ## How it works
 
 ```
 conditions.json → chunks (one per condition) → TF-IDF retriever
- → top-k conditions + filters → provider answer (Azure OpenAI,
-   Groq fallback) or template answer when no provider is set
- → "not in our conditions" fallback
+  → top-k conditions + filters → provider answer (Azure OpenAI,
+    Groq fallback) or template answer when no provider is set
+  → "not in our conditions" fallback
 ```
 
 Same discipline as the Medical AI Assistant (see
@@ -57,18 +57,18 @@ uvicorn app:app --reload        # -> http://127.0.0.1:8000/docs
 
 ```bash
 curl -X POST http://127.0.0.1:8000/ask \
- -H "Content-Type: application/json" \
- -d '{"question": "lower back pain first visit"}'
+  -H "Content-Type: application/json" \
+  -d '{"question": "lower back pain first visit"}'
 curl -X POST http://127.0.0.1:8000/ask \
- -H "Content-Type: application/json" \
- -d '{"question": "shoulder pain", "body_part": "shoulder"}'
+  -H "Content-Type: application/json" \
+  -d '{"question": "shoulder pain", "body_part": "shoulder"}'
 curl http://127.0.0.1:8000/health
 ```
 
 ```bash
 curl -X POST http://127.0.0.1:8000/bookings \
- -H "Content-Type: application/json" \
- -d '{"name": "Norah", "phone": "0412 345 678", "condition_id": "PH-001", "session_type": "initial"}'
+  -H "Content-Type: application/json" \
+  -d '{"name": "Norah", "phone": "0412 345 678", "condition_id": "PH-001", "session_type": "initial"}'
 curl http://127.0.0.1:8000/bookings
 ```
 
@@ -139,15 +139,15 @@ worse, not on whether the model sounds confident.
 ## Build plan
 
 1. **Scaffold + retriever (done 2026-11-30):** README, 6 synthetic
-  conditions in `data/conditions.json`, `retrieval.py` (stdlib
-  TF-IDF + body-part / session-type / price filters).
+   conditions in `data/conditions.json`, `retrieval.py` (stdlib
+   TF-IDF + body-part / session-type / price filters).
 2. **Ask endpoint (done 2026-12-01):** FastAPI `POST /ask` (`app.py`, `answer.py`) — grounded answer with citations + "not in our conditions" fallback. MIN_SCORE 0.15, measured on the 6-condition set: genuine questions 0.42+, unrelated tops out at 0.148. Tested with TestClient (back pain -> PH-001, shoulder filter -> PH-002, unrelated -> fallback, 422s work).
 3. **Booking capture (done 2026-12-02):** `POST /bookings`
-  (`bookings.py`, wired into `app.py`) — name, AU mobile
-  (normalised to +61), condition must exist, session must match
-  the condition's type; duplicate guard by phone+condition (409);
-  `GET /bookings` agent view; JSON store with atomic writes.
-  Tested with TestClient (201 / 409 / 422s, /ask still works).
+   (`bookings.py`, wired into `app.py`) — name, AU mobile
+   (normalised to +61), condition must exist, session must match
+   the condition's type; duplicate guard by phone+condition (409);
+   `GET /bookings` agent view; JSON store with atomic writes.
+   Tested with TestClient (201 / 409 / 422s, /ask still works).
 4. **Evaluation (done 2026-12-03):** golden set
    (`eval/golden.jsonl`, 20 questions) + stdlib Recall@5 scorer
    (`eval/score_recall.py`): Recall@5 17/17, every relevant
