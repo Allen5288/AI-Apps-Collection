@@ -8,16 +8,22 @@ answer says so instead of inventing a treatment, a price, or a
 recovery timeline — the clinic's rule, from the README.
 
 The provider path (``generate_answer``) is the same contract as
-the Real Estate case: same inputs (question + retrieved
-conditions), same outputs (answer + citations + fallback), with
-the prose written by the configured LLM provider instead of the
-template. The provider itself lands on day 5 (``providers.py``,
-Groq first, Azure OpenAI as the swap target); until then
-``app.py`` answers from the template, so /ask works offline and a
-missing key never takes the clinic's after-hours desk offline.
+the template: same inputs (question + retrieved conditions), same
+outputs (answer + citations + fallback), with the prose written
+by the configured LLM provider instead of the template. Day 5
+landed ``providers.py`` (Azure OpenAI first, Groq as the fallback
+provider, same direction as the Medical AI Assistant's Day 3 swap
+and the Real Estate case's commit 5) and wired it into ``app.py``;
+until then ``app.py`` answered from the template, so /ask worked
+offline and a missing key never took the clinic's after-hours
+desk offline. The template stays as the offline answer and as
+the fallback when the provider is not configured or its call
+fails.
 """
 
 from __future__ import annotations
+
+from providers import ChatMessage
 
 
 def compose_answer(query: str, results: list[dict]) -> dict:
@@ -113,7 +119,6 @@ def generate_answer(query: str, results: list[dict], provider) -> dict:
     is deterministic, never generated."""
     if not results:
         return compose_answer(query, results)
-    from providers import ChatMessage
 
     result = provider.generate(
         [

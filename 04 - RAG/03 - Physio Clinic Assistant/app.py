@@ -2,16 +2,30 @@
 
 FastAPI server: POST /ask retrieves matching conditions with the
 stdlib TF-IDF retriever, answers from them (see answer.py), and
-returns the answer with citations. Until day 5 the answer prose
-comes from the template composer — no provider is configured yet,
-so /ask works offline and a missing key never takes the clinic's
-after-hours desk offline. Day 5 adds providers.py (Groq first,
-Azure OpenAI as the swap target) and wires it in here, the same
-shape as the Real Estate case.
+returns the answer with citations. The answer prose comes from
+the configured LLM provider (providers.py, default Azure OpenAI)
+when one is configured; otherwise — no key, or the provider call
+fails — the same endpoint answers from the template composer, so
+/ask works offline and a missing key never takes the clinic's
+after-hours desk offline. Day 5 wired the provider in; the
+day-2 plan said "Groq first", but the swap landed Azure first
+with Groq as the fallback — the same direction as the Medical AI
+Assistant's Day 3 swap and the Real Estate case's commit 5.
+
+POST /bookings captures a consultation booking (see
+bookings.py): name, phone, condition and session type, stored as
+JSON with a duplicate guard by phone + condition, so the clinic
+calls each patient back once per condition.
 
 Run:
     pip install -r requirements.txt
     uvicorn app:app --reload        # -> http://127.0.0.1:8000/docs
+
+Configure the provider (see providers.py for the full list):
+    export LLM_PROVIDER=azure
+    export AZURE_OPENAI_ENDPOINT=https://<resource>.openai.azure.com
+    export AZURE_OPENAI_DEPLOYMENT=gpt-4o
+    export AZURE_OPENAI_API_KEY=<redacted>
 
 Try:
     curl -X POST http://127.0.0.1:8000/ask \
@@ -26,6 +40,7 @@ Try:
 from __future__ import annotations
 
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -34,6 +49,7 @@ from pydantic import BaseModel, Field
 
 from answer import compose_answer, generate_answer
 from bookings import BookingRequest, BookingStore, prepare_booking
+from providers import DEFAULT_PROVIDER, get_provider
 from retrieval import DATA_PATH, Retriever
 
 app = FastAPI(title="Physio Clinic Assistant")
@@ -51,12 +67,15 @@ RETRIEVER = _load_retriever()
 # the endpoints below stay thin: validate, store, return.
 BOOKING_STORE = BookingStore(Path(__file__).parent / "data" / "bookings.json")
 
-# The LLM provider for /ask, built once at import. None until day 5
-# adds providers.py — /ask then answers from the template composer.
-# generate_answer (answer.py) takes the provider as an argument, so
-# the swap is one import here, not a rewrite of the endpoint.
-PROVIDER = None
-PROVIDER_NAME = "template"
+# The LLM provider for /ask, built once at import from the env
+# (see providers.get_provider). None when no provider is
+# configured — /ask then answers from the template composer.
+PROVIDER = get_provider()
+PROVIDER_NAME = (
+    os.environ.get("LLM_PROVIDER", DEFAULT_PROVIDER).lower()
+    if PROVIDER is not None
+    else "template"
+)
 
 # Minimum TF-IDF cosine for a condition to count as a match.
 # Measured on the 6-condition set: genuine questions score 0.42
@@ -91,10 +110,9 @@ class AskResponse(BaseModel):
     answer: str
     citations: list[Citation]
     fallback: bool
-    # Which path wrote the answer: "template" until day 5 wires a
-    # provider in, then "groq" | "azure". The eval records it, so a
-    # swap is judged on the numbers it actually produced — never on
-    # the provider it was meant to use.
+    # Which path wrote the answer: "azure" | "groq" | "template".
+    # The eval records it, so a swap is judged on the numbers it
+    # actually produced — never on the provider it was meant to use.
     provider: str = "template"
 
 
