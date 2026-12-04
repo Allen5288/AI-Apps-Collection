@@ -1,0 +1,3 @@
+# Stdlib only — no dependencies to install.
+# Retrieval is TF-IDF in-process (retrieval.py); the FastAPI server
+# (day 2) will add fastapi + uvicorn here.
