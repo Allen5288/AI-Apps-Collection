@@ -1,0 +1,116 @@
+"""Ask endpoint for the Cafe Menu Assistant.
+
+FastAPI server: POST /ask retrieves matching menu items with the
+stdlib TF-IDF retriever, answers from them (see answer.py), and
+returns the answer with citations. The answer prose comes from
+the template composer only — no LLM provider is wired in yet
+(day 5 adds Azure OpenAI first, Groq fallback), so /ask works
+offline and costs nothing. The provider field in the response
+says "template" until then.
+
+GET /health reports the menu size and the provider in use.
+
+Run:
+    pip install -r requirements.txt
+    uvicorn app:app --reload        # -> http://127.0.0.1:8000/docs
+
+Try:
+    curl -X POST http://127.0.0.1:8000/ask \
+      -H "Content-Type: application/json" \
+      -d '{"question": "smashed avocado sourdough"}'
+    curl -X POST http://127.0.0.1:8000/ask \
+      -H "Content-Type: application/json" \
+      -d '{"question": "vegan breakfast", "dietary": "vegan"}'
+    curl -X POST http://127.0.0.1:8000/ask \
+      -H "Content-Type: application/json" \
+      -d '{"question": "banana bread", "exclude_allergen": "nuts"}'
+    curl http://127.0.0.1:8000/health
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from fastapi import FastAPI
+from pydantic import BaseModel, Field
+
+from answer import compose_answer
+from retrieval import DATA_PATH, MIN_SCORE, Retriever
+
+app = FastAPI(title="Cafe Menu Assistant")
+
+
+def _load_retriever() -> Retriever:
+    items = json.loads(DATA_PATH.read_text())
+    return Retriever(items)
+
+
+RETRIEVER = _load_retriever()
+
+# No LLM provider is configured yet (day 5). The answer always
+# comes from the template composer, so /ask works offline.
+PROVIDER_NAME = "template"
+
+
+class AskRequest(BaseModel):
+    question: str = Field(min_length=3, max_length=500)
+    top_k: int = Field(default=3, ge=1, le=5)
+    category: str | None = Field(default=None, pattern="^(breakfast|lunch|drinks)$")
+    dietary: str | None = Field(
+        default=None, pattern="^(vegan|vegetarian|gluten-free|dairy-free|nut-free)$"
+    )
+    exclude_allergen: str | None = Field(
+        default=None, pattern="^(gluten|dairy|egg|nuts|soy|sesame)$"
+    )
+    max_price: float | None = Field(default=None, gt=0)
+
+
+class Citation(BaseModel):
+    n: int
+    id: str
+    name: str
+    score: float
+
+
+class AskResponse(BaseModel):
+    answer: str
+    citations: list[Citation]
+    fallback: bool
+    # Which path wrote the answer: "template" until day 5 wires in
+    # a provider ("azure" | "groq"). The eval records it, so a
+    # swap is judged on the numbers it actually produced — never
+    # on the provider it was meant to use.
+    provider: str = "template"
+
+
+@app.get("/health")
+def health() -> dict:
+    return {
+        "status": "ok",
+        "items": len(RETRIEVER.items),
+        "provider": PROVIDER_NAME,
+    }
+
+
+@app.post("/ask", response_model=AskResponse)
+def ask(body: AskRequest) -> AskResponse:
+    results = [
+        r
+        for r in RETRIEVER.search(
+            body.question,
+            top_k=body.top_k,
+            category=body.category,
+            dietary=body.dietary,
+            exclude_allergen=body.exclude_allergen,
+            max_price=body.max_price,
+        )
+        if r["score"] >= MIN_SCORE
+    ]
+    answered = compose_answer(body.question, results)
+    return AskResponse(
+        answer=answered["answer"],
+        citations=answered["citations"],
+        fallback=answered["fallback"],
+        provider=PROVIDER_NAME,
+    )
