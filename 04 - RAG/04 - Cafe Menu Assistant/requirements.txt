@@ -1,3 +1,7 @@
-# Stdlib only — no dependencies to install.
-# Retrieval is TF-IDF in-process (retrieval.py); the FastAPI server
-# (day 2) will add fastapi + uvicorn here.
+# FastAPI server (day 2) + test client.
+# Retrieval itself is still stdlib only — TF-IDF in-process
+# (retrieval.py) with no dependencies. No LLM provider yet
+# (day 5 adds Azure OpenAI first, Groq fallback, stdlib urllib).
+fastapi>=0.115
+uvicorn>=0.30
+httpx>=0.27  # TestClient (starlette) needs httpx

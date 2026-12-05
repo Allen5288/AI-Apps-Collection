@@ -71,31 +71,55 @@ keeping the same fields.
   is a property of this 9-item menu, not a constant — re-tune
   it when the menu grows (day 4).
 
-## Run it (day 1 — retriever only)
+## Run it (day 2 — /ask endpoint)
 
 ```bash
 cd "04 - RAG/04 - Cafe Menu Assistant"
+pip install -r requirements.txt
+uvicorn app:app --reload        # -> http://127.0.0.1:8000/docs
+```
+
+```bash
+curl -X POST http://127.0.0.1:8000/ask \
+  -H "Content-Type: application/json" \
+  -d '{"question": "smashed avocado sourdough"}'
+curl -X POST http://127.0.0.1:8000/ask \
+  -H "Content-Type: application/json" \
+  -d '{"question": "vegan breakfast", "dietary": "vegan"}'
+curl -X POST http://127.0.0.1:8000/ask \
+  -H "Content-Type: application/json" \
+  -d '{"question": "banana bread", "exclude_allergen": "nuts"}'
+curl http://127.0.0.1:8000/health
+```
+
+`POST /ask` returns the answer with citations (`n`, `id`, `name`,
+`score`), a `fallback` flag, and `provider: "template"` — the
+answer is composed from the matched menu items only, no LLM is
+called yet (day 5). A question with no item above MIN_SCORE
+0.15 returns the "not on our menu" fallback with no citations.
+
+```bash
+python -m pytest tests/ -v   # 24 tests (11 retriever + 13 /ask)
+```
+
+The retriever still runs from the command line too:
+
+```bash
 python retrieval.py "smashed avocado sourdough"
 python retrieval.py "vegan breakfast" --dietary vegan --top-k 2
 python retrieval.py "banana bread" --exclude-allergen nuts
 python retrieval.py "coffee" --category drinks --max-price 6
 ```
 
-```bash
-python -m pytest tests/test_retrieval.py -v   # 11 tests
-```
-
-No LLM calls in day 1, and no dependencies to install:
-`requirements.txt` is stdlib only.
-
 ## Build plan
 
 1. **Scaffold + retriever (done 2026-12-05):** README, 9 menu
    items in `data/menu.json`, `retrieval.py` (stdlib TF-IDF +
    category / dietary / allergen / price filters).
-2. **Ask endpoint:** FastAPI `POST /ask` (`app.py`, `answer.py`)
-   — grounded answer with citations + "not on our menu"
-   fallback. MIN_SCORE 0.15.
+2. **Ask endpoint (done 2026-12-06):** FastAPI `POST /ask`
+   (`app.py`, `answer.py`) — grounded answer with citations +
+   "not on our menu" fallback. MIN_SCORE 0.15. Template answer
+   only; no LLM provider yet.
 3. **Table booking capture:** `POST /bookings` — name, phone,
    party size, date and time; duplicate guard; JSON store with
    atomic writes.
@@ -110,8 +134,6 @@ No LLM calls in day 1, and no dependencies to install:
 
 ## Not yet
 
-- No `/ask` endpoint — the retriever only runs from the command
-  line (day 2).
 - No table bookings (day 3).
 - No golden-set evaluation and no measured Recall@5 (day 4).
 - No LLM provider — nothing here calls an API or costs money
