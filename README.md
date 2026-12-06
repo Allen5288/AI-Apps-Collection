@@ -1,5 +1,8 @@
 # AI Apps Collection
 
+> **🌐 Live Interactive Showcase:** https://allen5288.github.io/AI-Apps-Collection/  
+> **🏠 Main Portfolio:** https://allen5288.github.io/
+
 Welcome to the **AI Apps Collection** project! This repository is dedicated to collecting, developing, and sharing a wide range of AI-related projects and resources. The goal is to create a comprehensive hub for AI enthusiasts, developers, and researchers to explore, contribute, and learn about the latest advancements and practical applications in artificial intelligence.
 
 ## Project Vision
