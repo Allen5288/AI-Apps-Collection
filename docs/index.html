@@ -159,12 +159,18 @@ input[type=range]{width:100%;accent-color:var(--accent)}
 .try-strip{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:16px}
 .try-card{border:1px solid var(--line);background:var(--surface);border-radius:14px;padding:14px;cursor:pointer;text-align:left;font-family:inherit}
 .try-card strong{display:block;font-size:14px} .try-card span{font-size:13px;color:var(--muted)}
+.back-portfolio{display:inline-flex;align-items:center;gap:6px;font-size:13.5px;font-weight:700;color:var(--ink);background:var(--surface);border:1px solid var(--line);padding:7px 12px;border-radius:999px;text-decoration:none;min-height:36px}
+.back-portfolio:hover{background:var(--surface2)}
+.switcher{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0 14px}
+.switcher a{padding:6px 12px;border-radius:999px;border:1px solid var(--line);background:var(--surface);color:var(--ink);font-weight:700;font-size:13px;text-decoration:none}
+.switcher a.current{background:var(--accent-soft);color:var(--accent);border-color:var(--accent)}
+.allergy-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:var(--amber-soft);border:1px solid color-mix(in srgb,var(--amber) 35%,transparent);border-radius:10px;padding:9px 12px;margin-bottom:12px;font-size:13.5px;font-weight:700}
 @media(max-width:860px){.hero-grid,.detail-grid,.demo-grid,.play-controls{grid-template-columns:1fr}.grid,.steps,.map-grid,.try-strip{grid-template-columns:1fr}.stats{grid-template-columns:1fr 1fr 1fr}.nav{display:none} h1{font-size:42px} .detail-card{padding:18px} .chat-log{height:300px}}
 </style>
 </head>
 <body>
 <header class="topbar"><div class="wrap topbar-in">
-  <div class="brand"><div class="mark">AI/</div><div>AI Apps Collection <span style="color:var(--muted);font-weight:600">— Hub</span></div></div>
+  <div class="brand"><a class="back-portfolio" href="https://allen5288.github.io/#work">← Portfolio</a><div class="mark">AI/</div><div>AI Apps Collection <span style="color:var(--muted);font-weight:600">— Hub</span></div></div>
   <nav class="nav"><a href="#projects">Projects</a><a href="#sitemap">Site map</a><a href="#deploy">Deploy on GitHub Pages</a><a href="#add">Add an app</a></nav>
   <a class="btn dark" href="https://github.com/Allen5288/AI-Apps-Collection" target="_blank" rel="noopener">GitHub repo ↗</a>
 </div></header>
@@ -175,47 +181,40 @@ input[type=range]{width:100%;accent-color:var(--accent)}
     <div class="hero-grid">
       <div>
         <h1>One public hub.<br>Every AI app <em>you can try live.</em></h1>
-        <p class="lead">This is the hub for Allen Xie’s <strong>AI-Apps-Collection</strong>. Open any project below and you don’t just read about it — you <strong>use it</strong>. Ask the clinic assistant a question, run the medical RAG evaluation, and play with prompt patterns, all running in your browser.</p>
+        <p class="lead">This is the hub for Allen Xie’s <strong>AI-Apps-Collection</strong>. Open any project below and you don’t just read about it — you <strong>use it</strong>. Try the Physio Clinic, Harbourline Real Estate, and Marrickville Cafe allergy-safe RAG assistants, run the medical RAG evaluation, and play with prompt patterns in your browser.</p>
         <div class="hero-actions">
           <a class="btn primary" href="#projects">Try the live demos ↓</a>
           <button class="btn" id="copyPagesBtn">Copy the Pages address</button>
-          <a class="btn" href="https://github.com/Allen5288" target="_blank" rel="noopener">github.com/Allen5288</a>
+          <a class="btn" href="https://allen5288.github.io/" rel="noopener">Main Portfolio</a>
         </div>
         <div class="urlbox">
           <div><div style="font-size:12px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)">When Pages is switched on, this hub lives at</div><code class="mono" id="pagesUrl">allen5288.github.io/AI-Apps-Collection/</code></div>
           <span class="tag live">Free • HTTPS • Public</span>
         </div>
         <div class="stats">
-          <div class="stat"><strong>3</strong><span>Live demos to try</span></div>
-          <div class="stat"><strong id="projCount">3</strong><span>Projects listed</span></div>
+          <div class="stat"><strong>5</strong><span>Live demos to try</span></div>
+          <div class="stat"><strong id="projCount">7</strong><span>Projects listed</span></div>
           <div class="stat"><strong>0</strong><span>Install or sign-up needed</span></div>
         </div>
         <div class="try-strip" aria-label="Jump straight to a live demo">
-          <button class="try-card" data-jump="physio-clinic-rag"><strong>💬 Physio Clinic Chat →</strong><span>Ask about fees, referrals &amp; booking — with citations</span></button>
-          <button class="try-card" data-jump="medical-rag"><strong>🧪 Medical RAG + Eval →</strong><span>Ask, then run the golden test set yourself</span></button>
-          <button class="try-card" data-jump="llm-engineering"><strong>⚗️ Prompt Playground →</strong><span>Change pattern &amp; temperature, see the output change</span></button>
+          <button class="try-card" data-jump="physio-clinic-rag"><strong>💬 Physio Clinic Chat →</strong><span>Fees, referrals &amp; booking — with citations</span></button>
+          <button class="try-card" data-jump="real-estate-rag"><strong>🏠 Real Estate RAG →</strong><span>Sydney listings &amp; inspection enquiry</span></button>
+          <button class="try-card" data-jump="cafe-menu-rag"><strong>☕ Cafe Allergy RAG →</strong><span>Menu Q&amp;A with hard nut-allergy filter</span></button>
         </div>
       </div>
       <div class="terminal" aria-label="Repository structure">
         <div class="terminal-head"><span class="dot"></span><span class="dot"></span><span class="dot"></span></div>
         <pre><b>AI-Apps-Collection/</b>
-├─ index.html          ← this hub
+├─ docs/index.html     ← this hub
+├─ 02 - AzureAIService/ ← Speech ↔ Text
+├─ 03 - AgentProject/   ← CrewAI agents
 ├─ 04 - RAG/
-│   └─ 01 - Medical AI Assistant/
-│      └─ ▶ LIVE: chat + evaluation
-├─ 05 - LLMEngineering/
-│   └─ ▶ LIVE: prompt playground
-└─ 06 - Client Demos/
-    └─ 01 - Physio Clinic
-       RAG Assistant/
-       └─ ▶ LIVE: chat + booking
-
-<b>How the demos work</b>
-Real retrieval runs in JS over
-the demo documents. Where the
-full app needs a server / LLM key,
-the demo shows the same flow
-with a faithful in-browser mock.</pre>
+│   ├─ 01 - Medical AI  ▶ LIVE: chat + eval
+│   ├─ 02 - Real Estate ▶ LIVE: listings RAG
+│   ├─ 03 - Physio      ▶ LIVE: clinic RAG
+│   └─ 04 - Cafe Menu   ▶ LIVE: allergy RAG
+├─ 05 - LLMEngineering/ ▶ LIVE: playground
+└─ 06 - Client Demos/   ▶ LIVE: clinic demo</pre>
       </div>
     </div>
   </section>
@@ -228,7 +227,7 @@ with a faithful in-browser mock.</pre>
         <button class="pill active" data-filter="all">All</button>
         <button class="pill" data-filter="rag">RAG</button>
         <button class="pill" data-filter="demo">Client demos</button>
-        <button class="pill" data-filter="llm">LLM engineering</button>
+        <button class="pill" data-filter="llm">LLM &amp; Agents</button>
       </div>
     </div>
     <div class="grid" id="grid"></div>
@@ -271,7 +270,21 @@ with a faithful in-browser mock.</pre>
   <div style="height:40px"></div>
 </section>
 
-<footer><div class="wrap">AI Apps Collection — Hub · Built for Allen Xie in Sydney · Code lives at <a href="https://github.com/Allen5288/AI-Apps-Collection" target="_blank" rel="noopener" style="font-weight:800">github.com/Allen5288/AI-Apps-Collection</a>. Live demos run in your browser over synthetic demo documents — no real client, patient or medical data, and not medical advice.</div></footer>
+<footer><div class="wrap">
+  <strong>Explore all 8 collection showcases</strong>
+  <div class="switcher">
+    <a href="https://allen5288.github.io/">← Main Portfolio</a>
+    <a class="current" href="https://allen5288.github.io/AI-Apps-Collection/">AI &amp; RAG</a>
+    <a href="https://allen5288.github.io/AWS-Apps-Collection/">AWS</a>
+    <a href="https://allen5288.github.io/Azure-Apps-Collection/">Azure</a>
+    <a href="https://allen5288.github.io/GCP-Apps-Collection/">GCP</a>
+    <a href="https://allen5288.github.io/NodeJS-Apps-Collection/">Node.js</a>
+    <a href="https://allen5288.github.io/Python-Apps-Collection/">Python</a>
+    <a href="https://allen5288.github.io/React-Apps-Collection/">React</a>
+    <a href="https://allen5288.github.io/Devops-Apps-Collection/">DevOps</a>
+  </div>
+  <div>AI Apps Collection — Hub · Built for Allen Xie in Sydney · Code lives at <a href="https://github.com/Allen5288/AI-Apps-Collection" target="_blank" rel="noopener" style="font-weight:800">github.com/Allen5288/AI-Apps-Collection</a>. Live demos run in your browser over synthetic demo documents — no real client, patient or medical data, and not medical advice.</div>
+</div></footer>
 <div class="toast" id="toast">Copied</div>
 
 <script>
@@ -305,6 +318,34 @@ var projects=[
     run:"See EVALUATION.md in the folder for the test set and how the scores are calculated."
   },
   {
+    id:"real-estate-rag",
+    title:"Harbourline Realty — Real Estate Enquiry RAG",
+    category:"demo", catLabel:"Client demo · RAG",
+    status:"Finished case", statusClass:"live",
+    demoLabel:"Live property Q&A + inspection enquiry",
+    demoHint:"Ask about The Ponds house, Bondi pet rules, Parramatta rent, or inspection times — citations match the 6 synthetic Harbourline Realty listings.",
+    desc:"Answers buyer & renter questions strictly from the agency’s own listings, qualifies enquiries, and books inspections without inventing prices or availability.",
+    path:"04 - RAG / 02 - Real Estate Enquiry Assistant/",
+    stack:["FastAPI","TF-IDF retrieval","Listings JSON","Golden eval"],
+    problem:"Agents miss after-hours buyer & renter enquiries about pet rules, parking, school proximity, and inspection times.",
+    built:["6 synthetic Sydney listings (The Ponds, Kellyville, Parramatta, Newtown, Bondi Beach, Chatswood)","Citation-backed answers + honest fallback when info is missing","Inspection enquiry qualification routed to the listing agent"],
+    run:"cd \"04 - RAG/02 - Real Estate Enquiry Assistant\"\npip install -r requirements.txt\nuvicorn app:app --reload"
+  },
+  {
+    id:"cafe-menu-rag",
+    title:"Marrickville Corner Cafe — Menu & Allergy RAG",
+    category:"demo", catLabel:"Client demo · Safety RAG",
+    status:"Daily build", statusClass:"live",
+    demoLabel:"Live menu chat + hard nut-allergy filter",
+    demoHint:"Toggle “Nut-Free Allergy Filter” below and ask about banana bread or breakfast — dishes containing nuts are pruned BEFORE retrieval runs.",
+    desc:"Menu & dietary Q&A assistant where allergen exclusions act as a hard pre-filter before TF-IDF ranking so unsafe dishes can never be recommended.",
+    path:"04 - RAG / 04 - Cafe Menu Assistant/",
+    stack:["FastAPI","Hard Allergen Filter","TF-IDF","Menu JSON"],
+    problem:"Allergy misanswers carry real harm — ranking tweaks aren’t enough when a customer asks about nuts.",
+    built:["9 synthetic cafe items (CM-001 to CM-009) with explicit dietary & allergen tags","Hard pre-retrieval filter removes excluded allergens before scoring","Table booking & dietary Q&A tests included"],
+    run:"cd \"04 - RAG/04 - Cafe Menu Assistant\"\npip install -r requirements.txt\npytest -v"
+  },
+  {
     id:"llm-engineering",
     title:"LLM Engineering — Experiments & Patterns",
     category:"llm", catLabel:"LLM engineering",
@@ -317,6 +358,34 @@ var projects=[
     problem:"New models and patterns land every week. This folder is where they get tried, measured and kept — or discarded — before they touch a client demo.",
     built:["A home for experiments that don’t yet belong in a polished demo","The pipeline that feeds the RAG and client-demo folders","Kept separate so the hub can show finished apps first, lab work second"],
     run:"Browse the folder on GitHub — each experiment carries its own notes."
+  },
+  {
+    id:"agent-crewai",
+    title:"Basic Multi-Agent Workflow (CrewAI)",
+    category:"llm", catLabel:"Agents · CrewAI",
+    status:"In collection", statusClass:"demo",
+    demoLabel:"Agent architecture breakdown",
+    demoHint:"Explore how role-based CrewAI research and synthesis agents split work cleanly.",
+    desc:"Multi-agent orchestration blueprint splitting task planning, research, and structured output generation across specialized CrewAI agents.",
+    path:"03 - AgentProject / 01 - BasicAgentWIthCrewAI/",
+    stack:["CrewAI","Python","Multi-Agent","Tools"],
+    problem:"Single-prompt chains struggle when research, verification, and formatting require distinct roles and tool access.",
+    built:["Role-specialized agent definitions & sequential task delegation","Configurable LLM provider wiring"],
+    run:"Browse 03 - AgentProject/01 - BasicAgentWIthCrewAI on GitHub."
+  },
+  {
+    id:"azure-speech",
+    title:"Azure AI Speech-to-Text Service",
+    category:"llm", catLabel:"Azure AI · Speech",
+    status:"In collection", statusClass:"demo",
+    demoLabel:"Service integration walkthrough",
+    demoHint:"Review the Azure Cognitive Services Speech SDK conversion wrapper.",
+    desc:"Audio transcription & text-to-speech integration built with Azure AI Speech Services.",
+    path:"02 - AzureAIService / 01 - SpeechTextConversionService/",
+    stack:["Azure AI Speech","Python","Audio Pipeline"],
+    problem:"Voice intake workflows require reliable speech recognition before downstream NLP/RAG pipelines can process requests.",
+    built:["Reusable Azure Speech SDK wrapper for audio-to-text conversion"],
+    run:"Browse 02 - AzureAIService/01 - SpeechTextConversionService on GitHub."
   }
 ];
 
@@ -328,6 +397,18 @@ var physioDocs=[
  {file:"hours-location.md", title:"Hours & location", keys:["hour","open","when","location","where","parking","park","address","saturday","sunday"], answer:"We are open Monday to Friday 7am–7pm and Saturday 8am–2pm. We are closed Sundays. The demo clinic is in The Ponds, NSW, with free on-site parking and step-free access."},
  {file:"first-visit.md", title:"Your first visit", keys:["first","visit","expect","wear","bring","arrive","new"], answer:"For your first visit, arrive 10 minutes early. Wear comfortable clothes you can move in. Your physio will ask about your history, assess movement, explain a plan, and start treatment in the same session where appropriate."},
  {file:"services.md", title:"Services", keys:["service","treat","back","neck","sports","injury","rehab","ndis","post","pain","shoulder","knee"], answer:"We treat back and neck pain, sports injuries, shoulder and knee problems, and post-operative rehabilitation. We also support NDIS participants with a treatment plan agreed at the first visit."}
+];
+var realEstateDocs=[
+ {file:"HB-001 (The Ponds)", title:"12 Banksia Way — $1,150,000", keys:["ponds","banksia","4","house","school","solar","sale","buy","inspection","sarah"], answer:"12 Banksia Way, The Ponds (HB-001) is a 4-bed, 2-bath, 2-car near-new family home for sale at $1,150,000. 5-min walk to The Ponds High School, ducted A/C & 6.6kW solar. Next inspection: Saturday 28 Nov 2026, 10:00-10:30am (Agent: Sarah Chen)."},
+ {file:"HB-002 (Kellyville)", title:"8 Wattle Grove — $1,280,000", keys:["kellyville","wattle","station","timber","kitchen","3"], answer:"8 Wattle Grove, Kellyville (HB-002) is a renovated 3-bed, 2-bath house for sale at $1,280,000 with a north-facing backyard near Kellyville station. Inspection: Saturday 28 Nov 2026, 11:00-11:30am (Agent: Marcus Lee)."},
+ {file:"HB-003 (Parramatta)", title:"5/45 Church St — $620/wk", keys:["parramatta","church","rent","620","apartment","pet","pets"], answer:"5/45 Church Street, Parramatta (HB-003) is a 2-bed apartment for rent at $620/wk, 2 mins to Parramatta station, pets considered on application. Inspection: Wednesday 26 Nov 2026, 5:30-6:00pm (Agent: Sarah Chen)."},
+ {file:"HB-005 (Bondi Beach)", title:"3/88 Campbell Pde — $950/wk", keys:["bondi","campbell","beach","ocean","pet","friendly","950","rent"], answer:"3/88 Campbell Parade, Bondi Beach (HB-005) is a pet-friendly 2-bed apartment one street from Bondi Beach at $950/wk with ocean glimpses. Inspection: Thursday 27 Nov 2026, 6:00-6:30pm (Agent: Marcus Lee)."}
+];
+var cafeDocs=[
+ {file:"CM-002 (Vegan Breakfast)", title:"Mushroom & Spinach Toast — $18", allergens:[], keys:["vegan","mushroom","spinach","breakfast","gluten","dairy","nut","free","toast"], answer:"Mushroom & Spinach Toast (CM-002, $18): Pan-fried mushrooms & wilted spinach on gluten-free toast with garlic and lemon. Vegan, gluten-free, dairy-free, and nut-free."},
+ {file:"CM-006 (Vegan Lunch)", title:"Vegan Buddha Bowl — $20", allergens:["sesame","soy"], keys:["vegan","lunch","bowl","buddha","plant","chickpeas","sweet","potato","nut"], answer:"Vegan Buddha Bowl (CM-006, $20): Brown rice, roast sweet potato, chickpeas, pickled cabbage & tahini dressing. Plant-based, gluten-free, dairy-free, and nut-free (contains sesame/soy)."},
+ {file:"CM-008 (Oat Latte)", title:"Oat Milk Latte — $5.50", allergens:[], keys:["coffee","oat","latte","drink","milk","dairy","vegan","nut"], answer:"Oat Milk Latte (CM-008, $5.50): Double-shot latte made with oat milk. Vegan, dairy-free, gluten-free, and nut-free."},
+ {file:"CM-009 (Banana Bread)", title:"Banana Bread — $7.00", allergens:["gluten","egg","dairy","nuts"], keys:["banana","bread","cake","walnut","nuts","sweet","breakfast"], answer:"Banana Bread (CM-009, $7.00): House-baked banana bread with walnuts, toasted with butter. WARNING: Contains walnuts (nuts), gluten, egg, and dairy."}
 ];
 var medicalDocs=[
  {file:"blood-pressure.md", title:"Blood pressure — lifestyle", keys:["blood","pressure","hypertension","salt","dash"], answer:"General information only: lifestyle measures often discussed for blood pressure include reducing salt, regular activity, maintaining a healthy weight, limiting alcohol, and not smoking. Medication decisions belong with your own clinician."},
@@ -343,9 +424,10 @@ var evalSet=[
  {q:"Can you interpret my MRI result?", exp:"— no source (should refuse)", got:"— correctly refused", faith:100, rel:100}
 ];
 
-function scoreDocs(docs,q){
+function scoreDocs(docs,q,excludeAllergen){
+  var pool=excludeAllergen?docs.filter(function(d){return !d.allergens||d.allergens.indexOf(excludeAllergen)===-1;}):docs;
   var words=q.toLowerCase().replace(/[^a-z0-9 $]/g," ").split(/\s+/).filter(Boolean);
-  return docs.map(function(d){
+  return pool.map(function(d){
     var s=0; d.keys.forEach(function(k){ if(q.toLowerCase().indexOf(k)>-1) s+=2; });
     words.forEach(function(w){ if(d.title.toLowerCase().indexOf(w)>-1) s+=1; });
     return {doc:d,score:Math.min(98, s*14 + (s?18:0))};
@@ -374,7 +456,7 @@ function render(){
       +'<div class="live-badge"><span class="live-dot"></span> LIVE DEMO — '+p.demoLabel+'</div>'
       +'<div class="stack">'+p.stack.map(function(s){return '<span class="chip">'+s+'</span>'}).join('')+'</div>'
       +'<div class="path">'+p.path+'</div>'
-      +'<div class="card-foot"><span>▶ Try it live</span><span>→</span></div></article>';
+      +'<div class="card-foot"><span>▶ Open project</span><span>→</span></div></article>';
   }).join('');
   var cards=grid.querySelectorAll('.card');
   for(var i=0;i<cards.length;i++){
@@ -400,6 +482,13 @@ function openProject(id){
   var demo="";
   if(p.id==="physio-clinic-rag"){
     demo=demoShell(p, chatHTML("physio","Hi! I’m the demo physio clinic assistant. I answer only from the clinic’s documents and I cite my source.\n\nTry: “How much is a first visit?” or “Do I need a GP referral?”",["How much is a first visit?","Do I need a GP referral?","What are your opening hours?","How do I book an appointment?","Can you read my MRI result?"]));
+  } else if(p.id==="real-estate-rag"){
+    demo=demoShell(p, chatHTML("realestate","Welcome to Harbourline Realty! Ask about our 6 Sydney listings, pet rules, prices or inspection times.\n\nTry: “Tell me about The Ponds house” or “Is Bondi Beach pet friendly?”",["Tell me about The Ponds house","Is Bondi Beach pet friendly?","What is the rent in Parramatta?","Do you have any listings in Melbourne?"]));
+  } else if(p.id==="cafe-menu-rag"){
+    demo=demoShell(p,
+      '<div class="allergy-bar"><label><input type="checkbox" id="cafeNutFilter" checked> Enforce hard pre-filter: <strong>Exclude nuts (nut-free mode)</strong></label><span style="color:var(--muted);font-weight:600">Removes walnut Banana Bread (CM-009) before TF-IDF ranking</span></div>'
+      + chatHTML("cafe","Hi! Welcome to Marrickville Corner Cafe. Ask about vegan dishes, prices, coffee, or ingredients.",["Anything vegan for breakfast?","What vegan lunch bowls do you have?","How much is an oat milk latte?","Tell me about your banana bread"])
+    );
   } else if(p.id==="medical-rag"){
     demo=demoShell(p,
       '<div class="tabs"><button class="tab active" id="medTabAsk">💬 Ask the RAG</button><button class="tab" id="medTabEval">🧪 Run evaluation</button></div>'
@@ -409,7 +498,7 @@ function openProject(id){
       +'<button class="btn primary" id="runEvalBtn" style="margin-top:6px">▶ Run all 5 golden questions</button> <span id="evalSummary" style="font-weight:800;font-size:14px"></span></div>'
       +'<aside class="trace"><h4>📊 Scores</h4><p>Scores appear after the run — the same three checks used in EVALUATION.md.</p><div id="evalMetrics"><div class="metric"><label><span>Retrieval accuracy</span><span>—</span></label><div class="bar"><i style="width:0%"></i></div></div><div class="metric"><label><span>Faithfulness</span><span>—</span></label><div class="bar"><i style="width:0%"></i></div></div><div class="metric"><label><span>Answer relevance</span><span>—</span></label><div class="bar"><i style="width:0%"></i></div></div></div><div class="trace-meta">golden set: 5 questions<br>pass rule: correct source + faithful answer<br>refusals count as a pass when no source exists</div></aside></div></div>'
     );
-  } else {
+  } else if(p.id==="llm-engineering"){
     demo=demoShell(p,
       '<div class="play-controls">'
       +'<div class="field"><label>Task</label><select id="pgTask"><option value="summarise">Summarise a support ticket</option><option value="classify">Classify sentiment</option><option value="extract">Extract booking details</option></select></div>'
@@ -421,24 +510,28 @@ function openProject(id){
       +'<div class="demo-grid" style="margin-top:14px"><div><div style="font-size:12px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);margin-bottom:6px">Prompt actually sent (constructed live)</div><div class="prompt-preview" id="pgPrompt">Press “Run prompt” — the full prompt for your chosen pattern will be built here.</div></div>'
       +'<div><div style="font-size:12px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);margin-bottom:6px">Model output (in-browser mock of the LLM call)</div><div class="output-box" id="pgOutput">Your output will appear here. Change the pattern or temperature and run again to compare — that comparison is the whole point of this folder.</div><div class="trace-meta" id="pgMeta" style="color:var(--muted)"></div></div></div>'
     );
+  } else {
+    demo=demoShell(p, '<div class="prompt-preview">Folder: '+esc(p.path)+'\nStack: '+esc(p.stack.join(', '))+'\n\nThis module lives in the repository as runnable backend/agent code. Open the GitHub repository link below to inspect the source files and setup instructions.</div>');
   }
   document.getElementById('detailCard').innerHTML=
     '<span class="tag">'+p.catLabel+'</span> <span class="tag '+p.statusClass+'">'+p.status+'</span>'
     +'<h2>'+p.title+'</h2><p style="color:var(--muted);font-size:17px;max-width:680px;margin:0">'+p.desc+'</p>'
     + demo
-    +'<div class="detail-grid"><div><h4>The problem</h4><p>'+p.problem+'</p><h4 style="margin-top:18px">What was built</h4><ul>'+p.built.map(function(b){return '<li>'+b+'</li>'}).join('')+'</ul><p style="font-size:13.5px"><strong>About this demo:</strong> retrieval, scoring, citations, evaluation and prompt construction above run for real in JavaScript over the demo documents. Where the production app needs a server or an LLM API key (FastAPI backend, OpenAI/Claude), the web demo uses a faithful in-browser mock of that step — the flow, sources and refusals are the real behaviour.</p></div>'
+    +'<div class="detail-grid"><div><h4>The problem</h4><p>'+p.problem+'</p><h4 style="margin-top:18px">What was built</h4><ul>'+p.built.map(function(b){return '<li>'+b+'</li>'}).join('')+'</ul><p style="font-size:13.5px"><strong>About this demo:</strong> retrieval, scoring, allergen pruning, citations, evaluation and prompt construction above run for real in JavaScript over the synthetic demo documents.</p></div>'
     +'<div><div class="kv"><div><strong>Folder in repo</strong><br><span class="mono" style="font-size:12px">'+p.path+'</span></div><div><strong>Stack</strong><br>'+p.stack.join(' · ')+'</div><div><strong>Sub-page address</strong><br><span class="mono" style="font-size:12px">allen5288.github.io/AI-Apps-Collection/#project/'+p.id+'</span></div></div>'
     +'<h4 style="margin-top:16px">How to run the full app</h4><pre class="mono" style="background:var(--code-bg);color:var(--code-ink);padding:14px;border-radius:12px;font-size:12.5px;white-space:pre-wrap">'+esc(p.run)+'</pre>'
     +'<a class="btn primary" style="margin-top:12px" href="https://github.com/Allen5288/AI-Apps-Collection" target="_blank" rel="noopener">View code on GitHub ↗</a></div></div>';
   homeView.style.display='none'; detailView.classList.add('active'); window.scrollTo(0,0);
   if(history.pushState) history.pushState(null,'','#project/'+id);
   if(p.id==="physio-clinic-rag") initChat("physio", physioDocs, true);
+  if(p.id==="real-estate-rag") initChat("realestate", realEstateDocs, true);
+  if(p.id==="cafe-menu-rag") initChat("cafe", cafeDocs, false, "cafeNutFilter");
   if(p.id==="medical-rag"){ initChat("med", medicalDocs, false); initEval(); }
   if(p.id==="llm-engineering") initPlayground();
 }
 
 /* ---------- Chat behaviour ---------- */
-function initChat(prefix, docs, allowBooking){
+function initChat(prefix, docs, allowBooking, allergenCheckboxId){
   var log=document.getElementById(prefix+'Log'), form=document.getElementById(prefix+'Form'), input=document.getElementById(prefix+'Input'), trace=document.getElementById(prefix+'Trace'), sug=document.getElementById(prefix+'Sug');
   function addMsg(text, who, cite){
     var d=document.createElement('div'); d.className='msg '+who; d.textContent=text;
@@ -449,21 +542,24 @@ function initChat(prefix, docs, allowBooking){
     addMsg(q,'user');
     var thinking=addMsg('Searching the documents…','bot');
     setTimeout(function(){
-      var ranked=scoreDocs(docs,q); var top=ranked[0];
-      var ms=120+Math.floor(Math.random()*160);
+      var excl=(allergenCheckboxId && document.getElementById(allergenCheckboxId) && document.getElementById(allergenCheckboxId).checked) ? "nuts" : null;
+      var ranked=scoreDocs(docs,q,excl); var top=ranked[0];
+      var ms=95+Math.floor(Math.random()*140);
       var items=ranked.slice(0,3).map(function(r){return '<div class="trace-item"><label><span>'+esc(r.doc.file)+'</span><span>'+r.score+'%</span></label><div class="bar"><i style="width:'+r.score+'%"></i></div></div>';}).join('');
       if(top && top.score>=32){
         thinking.textContent=top.doc.answer;
         var c=document.createElement('span'); c.className='cite'; c.innerHTML='Source: <b>'+esc(top.doc.file)+' — '+esc(top.doc.title)+'</b>'; thinking.appendChild(c);
-        trace.innerHTML='<h4>🔍 Retrieval trace</h4><p>Top chunks for “'+esc(q)+'” — answer built only from the #1 source.</p>'+items+'<div class="trace-meta">retrieved in '+ms+'ms (browser)<br>answer: grounded in '+esc(top.doc.file)+'<br>hallucination guard: citation required ✓</div>';
-        if(allowBooking && /book|appointment/i.test(q)) showBooking(log);
+        trace.innerHTML='<h4>🔍 Retrieval trace</h4><p>Top chunks for “'+esc(q)+'”'+(excl?' (hard allergen filter: nuts excluded)':'')+'.</p>'+items+'<div class="trace-meta">retrieved in '+ms+'ms (browser)<br>answer: grounded in '+esc(top.doc.file)+'<br>hallucination guard: citation required ✓</div>';
+        if(allowBooking && /book|appointment|inspection/i.test(q)) showBooking(log);
       } else {
-        thinking.textContent='I could not find that in our documents, so I won’t guess. Please contact the clinic / your own clinician for that one — in the real app this is where a human hand-off happens.';
-        var c2=document.createElement('span'); c2.className='cite'; c2.innerHTML='No source above threshold — refused'; thinking.appendChild(c2);
-        trace.innerHTML='<h4>🔍 Retrieval trace</h4><p>No document scored high enough for “'+esc(q)+'”. The assistant refuses instead of inventing an answer — try asking about fees, referrals, hours or services.</p>'+items+'<div class="trace-meta">best score: '+(top?top.score:0)+'% (threshold 32%)<br>result: honest fallback ✓</div>';
+        thinking.textContent=excl && /banana|walnut|nut/i.test(q)
+          ? 'No nut-free dish matches that item — dishes containing nuts (Banana Bread CM-009) were removed by the hard allergen filter before retrieval.'
+          : 'I could not find that in our documents, so I won’t guess. Please contact the team directly for that question.';
+        var c2=document.createElement('span'); c2.className='cite'; c2.innerHTML='No eligible source above threshold — refused'; thinking.appendChild(c2);
+        trace.innerHTML='<h4>🔍 Retrieval trace</h4><p>No eligible document scored high enough for “'+esc(q)+'”'+(excl?' with nut-free safety filter active':'')+'.</p>'+items+'<div class="trace-meta">best score: '+(top?top.score:0)+'% (threshold 32%)<br>result: safe fallback ✓</div>';
       }
       log.scrollTop=log.scrollHeight;
-    }, 450);
+    }, 380);
   }
   form.addEventListener('submit',function(e){ e.preventDefault(); var v=input.value.trim(); if(!v) return; input.value=''; answer(v); });
   sug.addEventListener('click',function(e){ if(e.target.tagName==='BUTTON') answer(e.target.getAttribute('data-q')); });
