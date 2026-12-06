@@ -8,6 +8,10 @@ the template composer only — no LLM provider is wired in yet
 offline and costs nothing. The provider field in the response
 says "template" until then.
 
+POST /bookings captures a table booking (see booking.py) and
+GET /bookings lists them by date, so the cafe can take a booking
+from the same assistant that answers menu questions.
+
 GET /health reports the menu size and the provider in use.
 
 Run:
@@ -32,10 +36,15 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
 from answer import compose_answer
+from booking import (
+    BookingConflict,
+    BookingError,
+    BookingStore,
+)
 from retrieval import DATA_PATH, MIN_SCORE, Retriever
 
 app = FastAPI(title="Cafe Menu Assistant")
@@ -47,6 +56,11 @@ def _load_retriever() -> Retriever:
 
 
 RETRIEVER = _load_retriever()
+
+# Bookings live in data/bookings.json (booking.py); the file is
+# created on the first booking, never on import, and the store is
+# a module attribute so tests can point it at a temp file.
+BOOKING_STORE = BookingStore()
 
 # No LLM provider is configured yet (day 5). The answer always
 # comes from the template composer, so /ask works offline.
@@ -114,3 +128,47 @@ def ask(body: AskRequest) -> AskResponse:
         fallback=answered["fallback"],
         provider=PROVIDER_NAME,
     )
+
+
+class BookingRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    party_size: int = Field(ge=1, le=12)
+    date: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
+    time: str = Field(pattern=r"^\d{2}:\d{2}$")
+    phone: str | None = Field(default=None, max_length=30)
+
+
+class BookingResponse(BaseModel):
+    id: str
+    name: str
+    party_size: int
+    date: str
+    time: str
+    phone: str | None
+    status: str
+    created_at: str
+
+
+@app.post("/bookings", response_model=BookingResponse, status_code=201)
+def create_booking(body: BookingRequest) -> BookingResponse:
+    # Field shapes are checked by pydantic above; the business
+    # rules (past date, slot inside 07:00–21:00, duplicate guard)
+    # live in booking.py and raise BookingError / BookingConflict.
+    try:
+        record = BOOKING_STORE.create(
+            body.name, body.party_size, body.date, body.time, body.phone
+        )
+    except BookingConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except BookingError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return BookingResponse(**record)
+
+
+@app.get("/bookings", response_model=list[BookingResponse])
+def list_bookings(date: str | None = None) -> list[BookingResponse]:
+    try:
+        records = BOOKING_STORE.list(on_date=date)
+    except BookingError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return [BookingResponse(**r) for r in records]

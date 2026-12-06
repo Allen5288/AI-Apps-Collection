@@ -14,7 +14,7 @@ the answer is not in the menu, it says so.
 - Keeps allergy questions safe: a customer who asks about nuts
   never gets shown a dish that contains them.
 - Qualifies table bookings: party size, date and time are captured
-  before the cafe calls back (day 3).
+  before the cafe calls back (added day 3).
 
 ## How it works
 
@@ -99,7 +99,7 @@ called yet (day 5). A question with no item above MIN_SCORE
 0.15 returns the "not on our menu" fallback with no citations.
 
 ```bash
-python -m pytest tests/ -v   # 24 tests (11 retriever + 13 /ask)
+python -m pytest tests/ -v   # 61 tests (11 retriever + 13 /ask + 37 booking)
 ```
 
 The retriever still runs from the command line too:
@@ -111,6 +111,58 @@ python retrieval.py "banana bread" --exclude-allergen nuts
 python retrieval.py "coffee" --category drinks --max-price 6
 ```
 
+## 2026-12-07 — Day 3: table booking capture
+
+`POST /bookings` takes a table booking — name, party size, date,
+time, phone optional — and `GET /bookings?date=YYYY-MM-DD` lists
+the day's bookings for the cafe. The rules live in `booking.py`
+(stdlib only, no new dependencies) and the store is a plain JSON
+list in `data/bookings.json`, so the cafe can read it by hand:
+
+- **Party size 1–12.** The cafe seats at most 12 at one table;
+  larger groups phone the cafe instead.
+- **Date not in the past**, and **time on a 30-minute slot inside
+  opening hours 07:00–21:00** — the last bookable slot is 20:30,
+  because a booking starting at 21:00 would start as the cafe
+  closes. (These are the cafe's stated hours for this case; the
+  README did not previously list opening hours, so they are
+  recorded here and in `booking.py` — change both together.)
+- **One booking per customer per slot.** The same name + date +
+  time twice returns 409; cancelling the first booking frees the
+  slot. Different customers can hold the same slot — the cafe has
+  more than one table, and capacity per slot is a day-4-or-later
+  question, not something to invent now.
+- **Cancelling keeps the record** with `status: "cancelled"` and
+  a `cancelled_at` timestamp — the list the cafe acts on shows
+  confirmed bookings only, but the history is not deleted.
+- **Writes are atomic** (temp file + `os.replace`), so a crash
+  mid-write never leaves a half-written `bookings.json`. The file
+  and its directory are created on the first booking, never on
+  import — importing the app or running the retriever tests leaves
+  no stray file behind.
+
+```bash
+curl -X POST http://127.0.0.1:8000/bookings \
+  -H "Content-Type: application/json" \
+  -d '{"name": "Norah", "party_size": 4, "date": "2026-12-08", "time": "12:00", "phone": "0412 345 678"}'
+curl "http://127.0.0.1:8000/bookings?date=2026-12-08"
+```
+
+The booking module also runs from the command line, for the cafe
+or for a quick check without starting the server:
+
+```bash
+python booking.py --add --name "Norah" --party 4 --date 2026-12-08 --time 12:00
+python booking.py --list 2026-12-08
+python booking.py --cancel <booking-id>
+```
+
+37 new tests in `tests/test_booking.py` (61 total): validation of
+every rule, the duplicate guard (including case-insensitive names
+and a freed slot after cancel), list/cancel, the JSON round-trip,
+and the endpoints (201 on create, 409 on duplicate, 422 on bad
+input).
+
 ## Build plan
 
 1. **Scaffold + retriever (done 2026-12-05):** README, 9 menu
@@ -120,9 +172,10 @@ python retrieval.py "coffee" --category drinks --max-price 6
    (`app.py`, `answer.py`) — grounded answer with citations +
    "not on our menu" fallback. MIN_SCORE 0.15. Template answer
    only; no LLM provider yet.
-3. **Table booking capture:** `POST /bookings` — name, phone,
+3. **Table booking capture (done 2026-12-07):** `POST /bookings`
+   + `GET /bookings?date=` (`booking.py`, `app.py`) — name, phone,
    party size, date and time; duplicate guard; JSON store with
-   atomic writes.
+   atomic writes; 37 tests.
 4. **Evaluation:** golden set (`eval/golden.jsonl`, ~20
    questions) + stdlib Recall@5 scorer: answerable questions
    must rank the right dish first, unanswerable ones must stay
@@ -134,7 +187,6 @@ python retrieval.py "coffee" --category drinks --max-price 6
 
 ## Not yet
 
-- No table bookings (day 3).
 - No golden-set evaluation and no measured Recall@5 (day 4).
 - No LLM provider — nothing here calls an API or costs money
   (day 5).
