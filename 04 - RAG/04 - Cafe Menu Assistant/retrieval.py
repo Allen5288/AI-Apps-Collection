@@ -40,7 +40,12 @@ TOKEN_RE = re.compile(r"[a-z0-9]+")
 
 
 def tokenise(text: str) -> list[str]:
-    return TOKEN_RE.findall(text.lower())
+    # Single-letter tokens ("a", "i") are dropped: they carry no
+    # menu meaning, but they matched often enough to push unrelated
+    # questions over MIN_SCORE — "can I get a croissant" scored
+    # 0.202 and "do you have a kids menu" 0.190 before this change,
+    # both 0.000 after it (measured 8 Dec 2026, day 4 eval).
+    return [token for token in TOKEN_RE.findall(text.lower()) if len(token) > 1]
 
 
 def item_text(item: dict) -> str:
