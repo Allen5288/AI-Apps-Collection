@@ -3,10 +3,11 @@
 FastAPI server: POST /ask retrieves matching menu items with the
 stdlib TF-IDF retriever, answers from them (see answer.py), and
 returns the answer with citations. The answer prose comes from
-the template composer only — no LLM provider is wired in yet
-(day 5 adds Azure OpenAI first, Groq fallback), so /ask works
-offline and costs nothing. The provider field in the response
-says "template" until then.
+the configured LLM provider (providers.py, default Azure OpenAI)
+when one is configured; otherwise — no key, or the provider call
+fails — the same endpoint answers from the template composer, so
+/ask works offline and a missing key never takes the cafe's
+after-hours phone offline. Day 5 wired the provider in.
 
 POST /bookings captures a table booking (see booking.py) and
 GET /bookings lists them by date, so the cafe can take a booking
@@ -17,6 +18,12 @@ GET /health reports the menu size and the provider in use.
 Run:
     pip install -r requirements.txt
     uvicorn app:app --reload        # -> http://127.0.0.1:8000/docs
+
+Configure the provider (see providers.py for the full list):
+    export LLM_PROVIDER=azure
+    export AZURE_OPENAI_ENDPOINT=https://<resource>.openai.azure.com
+    export AZURE_OPENAI_DEPLOYMENT=gpt-4o
+    export AZURE_OPENAI_API_KEY=<redacted>
 
 Try:
     curl -X POST http://127.0.0.1:8000/ask \
@@ -34,17 +41,20 @@ Try:
 from __future__ import annotations
 
 import json
+import os
+import sys
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
-from answer import compose_answer
+from answer import compose_answer, generate_answer
 from booking import (
     BookingConflict,
     BookingError,
     BookingStore,
 )
+from providers import DEFAULT_PROVIDER, get_provider
 from retrieval import DATA_PATH, MIN_SCORE, Retriever
 
 app = FastAPI(title="Cafe Menu Assistant")
@@ -62,9 +72,15 @@ RETRIEVER = _load_retriever()
 # a module attribute so tests can point it at a temp file.
 BOOKING_STORE = BookingStore()
 
-# No LLM provider is configured yet (day 5). The answer always
-# comes from the template composer, so /ask works offline.
-PROVIDER_NAME = "template"
+# The LLM provider for /ask, built once at import from the env
+# (see providers.get_provider). None when no provider is
+# configured — /ask then answers from the template composer.
+PROVIDER = get_provider()
+PROVIDER_NAME = (
+    os.environ.get("LLM_PROVIDER", DEFAULT_PROVIDER).lower()
+    if PROVIDER is not None
+    else "template"
+)
 
 
 class AskRequest(BaseModel):
@@ -91,10 +107,9 @@ class AskResponse(BaseModel):
     answer: str
     citations: list[Citation]
     fallback: bool
-    # Which path wrote the answer: "template" until day 5 wires in
-    # a provider ("azure" | "groq"). The eval records it, so a
-    # swap is judged on the numbers it actually produced — never
-    # on the provider it was meant to use.
+    # Which path wrote the answer: "azure" | "groq" | "template".
+    # The eval records it, so a swap is judged on the numbers it
+    # actually produced — never on the provider it was meant to use.
     provider: str = "template"
 
 
@@ -121,12 +136,26 @@ def ask(body: AskRequest) -> AskResponse:
         )
         if r["score"] >= MIN_SCORE
     ]
-    answered = compose_answer(body.question, results)
+    provider_name = "template"
+    if PROVIDER is not None and results:
+        try:
+            answered = generate_answer(body.question, results, PROVIDER)
+            provider_name = PROVIDER_NAME
+        except Exception as exc:
+            # The provider failed (rate limit, auth, timeout, filter)
+            # — answer from the template instead of failing the
+            # question. The error is logged server-side with no
+            # provider internals in the response.
+            print(f"[ask] provider failed ({exc}); "
+                  "falling back to template answer", file=sys.stderr)
+            answered = compose_answer(body.question, results)
+    else:
+        answered = compose_answer(body.question, results)
     return AskResponse(
         answer=answered["answer"],
         citations=answered["citations"],
         fallback=answered["fallback"],
-        provider=PROVIDER_NAME,
+        provider=provider_name,
     )
 
 
