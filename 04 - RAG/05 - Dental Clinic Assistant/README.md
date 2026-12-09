@@ -1,0 +1,165 @@
+# Dental Clinic Assistant — RAG for a Sydney dental clinic
+
+A retrieval-augmented assistant for a small Sydney dental clinic
+("Sydney Harbour Dental" — fictional). It answers patient
+questions from the clinic's own list of services, and will take
+appointment enquiries. It never invents a price, a treatment or
+a diagnosis — if the answer is not in the services list, it says
+so, and if the question asks for medical advice, it declines and
+points the patient to the clinic.
+
+## What it does for the business
+
+- Answers after-hours questions ("how much is a check-up and
+  clean?", "do you do teeth whitening?", "what age can my child
+  get braces?") without someone on the phone.
+- Keeps age-limited treatments safe: a teenager asking about
+  whitening is never shown the whitening service.
+- Keeps clinical questions safe: a patient asking "do I need a
+  root canal" gets a decline and the clinic's phone number, never
+  a service description dressed up as advice.
+
+## How it works
+
+```
+services.json → chunks (one per service) → TF-IDF retriever
+  → top-k services + filters → provider answer (Azure OpenAI,
+    Groq fallback) or template answer when no provider is set
+  → "not a service we offer" fallback / medical-advice decline
+```
+
+Same discipline as the Physio Clinic Assistant
+(`03 - Physio Clinic Assistant`) and the finished Cafe Menu
+Assistant (`04 - Cafe Menu Assistant`): a golden test set,
+faithfulness checking, and cost measured per 100 questions
+before any provider swap is judged.
+
+## Data
+
+`data/services.json` — 10 services for a fictional Sydney dental
+clinic. All treatments, prices and suitability notes are invented
+for this case; no real clinic's price list is used. Swap in the
+clinic's real services by keeping the same fields.
+
+**Prices are indicative starting prices, not quoted fees.**
+The final fee depends on the dentist's assessment, X-rays and
+the treatment actually needed — the assistant says so, and the
+clinic confirms the fee at the appointment.
+
+| Field | Meaning |
+|---|---|
+| id, name, category | Which service / general, emergency, cosmetic, orthodontics, children or restorative |
+| description | What the retriever searches |
+| price_aud | Indicative starting price in Australian dollars |
+| duration_minutes | Typical appointment length |
+| min_age, max_age | Age limits, or `null` when there is none |
+| suitability | Who the service suits, in plain English |
+| tags | Extra search words (synonyms patients actually use) |
+
+## Retrieval rules
+
+- **Filters prune before ranking.** Category, max price and
+  patient age remove services from the candidates first; TF-IDF
+  then ranks only what is left. A cheap cosmetic service can
+  never outrank the treatment the patient actually asked about.
+- **The age filter is a hard filter, never a ranking tweak.**
+  A service with a minimum age is removed from the candidates
+  entirely when the patient's age is below it, before any
+  scoring — however well the words match. Whitening, veneers and
+  implants are 18+; clear aligners are 12+; the children's
+  check-up is ages 2–12. Ranking can only order suitable
+  answers; it can never rescue an unsuitable one.
+- **No medical advice, ever.** Questions asking for a diagnosis
+  or a treatment decision ("do I need a root canal", "is my tooth
+  infected", "should I wait or come in") are declined before
+  retrieval runs — `search()` returns no results and
+  `decline_reason()` explains why. Asking *about* a service
+  ("what is a root canal") still works; asking whether *you need
+  one* does not. The decline message tells the patient to call
+  the clinic, and to call 000 for anything urgent.
+- **Suitability notes are claims the clinic makes, not facts the
+  retriever checks.** The retriever trusts the `suitability` and
+  age fields in `services.json`; if the clinic changes a policy,
+  the data must change with it. The age fields are the
+  safety-critical ones — they are what the hard filter reads.
+- **MIN_SCORE 0.15.** Same threshold as the Cafe Menu Assistant,
+  measured the same way: genuine service questions score well
+  above it ("check-up and clean" → DC-001, "toothache" → DC-002)
+  and unrelated questions stay under it ("do you do botox"
+  scores 0.000). The threshold is a property of this 10-service
+  dataset, not a constant — re-tune it when the dataset grows
+  (day 4).
+- **Single-letter tokens are dropped.** "a" and "i" carry no
+  service meaning, but they matched often enough to push
+  unrelated questions over MIN_SCORE — the same fix the Cafe
+  Menu Assistant needed on its day 4.
+
+## Run it (day 2 — /ask endpoint)
+
+```bash
+cd "04 - RAG/05 - Dental Clinic Assistant"
+pip install -r requirements.txt
+uvicorn app:app --reload        # -> http://127.0.0.1:8000/docs
+```
+
+```bash
+python -m pytest tests/ -v   # 18 tests (retriever)
+```
+
+The retriever also runs from the command line:
+
+```bash
+python retrieval.py "check-up and clean"
+python retrieval.py "toothache" --top-k 2
+python retrieval.py "teeth whitening" --age 16
+python retrieval.py "children check-up" --category children
+python retrieval.py "clear aligners" --max-price 6000
+python retrieval.py "do I need a root canal"
+```
+
+## Honest limits
+
+- **No live LLM yet.** Day 1 is data + retrieval only. The
+  template answer and the provider swap (Azure OpenAI first,
+  Groq fallback) come on day 5.
+- **Prices are indicative, not quotes.** The final fee is set
+  after the dentist sees the patient.
+- **Not clinical advice.** Nothing here diagnoses, triages or
+  recommends treatment. The retriever declines those questions
+  by design, and the decline is tested.
+- **Opening hours are not in the data yet.** A question about
+  hours scores below MIN_SCORE and is not answered from a
+  service description. Day 2 records the clinic's hours in the
+  app instead of inventing them here.
+- **Fictional clinic.** "Sydney Harbour Dental" does not exist;
+  all services, prices and policies are invented for this case.
+
+## Build plan
+
+1. **Scaffold + retriever (this commit, 2026-12-10):** README,
+   10 services in `data/services.json`, `retrieval.py` (stdlib
+   TF-IDF + category / max-price / age filters + medical-advice
+   decline). 18 tests.
+2. **Ask endpoint (day 2):** FastAPI `POST /ask` (`app.py`,
+   `answer.py`) — grounded answer with citations + "not a
+   service we offer" fallback + medical-advice decline.
+   MIN_SCORE 0.15. Template answer only; no LLM provider yet.
+   Clinic opening hours recorded in the app.
+3. **Appointment enquiry capture (day 3):** `POST /bookings` +
+   `GET /bookings?date=` — name, phone, preferred date/time,
+   reason; duplicate guard; JSON store with atomic writes.
+4. **Evaluation (day 4):** golden set (`eval/golden.jsonl`, ~20
+   questions) + stdlib Recall@5 scorer (`eval/score_recall.py`);
+   re-tune MIN_SCORE on the real questions.
+5. **Provider swap (day 5):** Azure OpenAI first, Groq
+   fallback, stdlib `urllib`, retry + fallback wrapper;
+   `eval/cost.py` measures cost per 100 questions (retrieval
+   free — TF-IDF in-process). **Case finished.**
+
+## Not yet
+
+- No live-provider eval run — nothing here has called an API or
+  cost money yet.
+- The services list is 10 invented treatments. A real clinic
+  would replace `data/services.json` and re-tune MIN_SCORE on
+  its real questions.
