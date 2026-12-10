@@ -103,7 +103,7 @@ uvicorn app:app --reload        # -> http://127.0.0.1:8000/docs
 ```
 
 ```bash
-python -m pytest tests/ -v   # 18 tests (retriever)
+python -m pytest tests/ -v   # 38 tests (18 retriever + 20 ask)
 ```
 
 The retriever also runs from the command line:
@@ -117,34 +117,62 @@ python retrieval.py "clear aligners" --max-price 6000
 python retrieval.py "do I need a root canal"
 ```
 
+`POST /ask` takes `question` (required) plus optional `top_k`
+(1–5, default 3), `category`, `max_price` and `age`, and returns
+`answer`, `citations` (service id, name, score), `fallback`,
+`declined` (true only for a medical-advice decline) and
+`provider` (`"template"` until day 5 wires a provider in).
+
+```bash
+curl -X POST http://127.0.0.1:8000/ask \
+  -H "Content-Type: application/json" \
+  -d '{"question": "how much is a check-up and clean?"}'
+curl -X POST http://127.0.0.1:8000/ask \
+  -H "Content-Type: application/json" \
+  -d '{"question": "teeth whitening", "age": 16}'
+curl -X POST http://127.0.0.1:8000/ask \
+  -H "Content-Type: application/json" \
+  -d '{"question": "do I need a root canal"}'
+curl -X POST http://127.0.0.1:8000/ask \
+  -H "Content-Type: application/json" \
+  -d '{"question": "what are your opening hours"}'
+curl http://127.0.0.1:8000/health   # {"status": "ok", "items": 10, "provider": "template"}
+```
+
 ## Honest limits
 
-- **No live LLM yet.** Day 1 is data + retrieval only. The
-  template answer and the provider swap (Azure OpenAI first,
-  Groq fallback) come on day 5.
+- **No live LLM yet.** Day 2 answers from the template composer
+  only — no provider is called, nothing costs money. The
+  provider swap (Azure OpenAI first, Groq fallback) comes on
+  day 5.
 - **Prices are indicative, not quotes.** The final fee is set
   after the dentist sees the patient.
 - **Not clinical advice.** Nothing here diagnoses, triages or
   recommends treatment. The retriever declines those questions
-  by design, and the decline is tested.
-- **Opening hours are not in the data yet.** A question about
-  hours scores below MIN_SCORE and is not answered from a
-  service description. Day 2 records the clinic's hours in the
-  app instead of inventing them here.
+  by design, and the decline is tested at both the retriever
+  and the endpoint level.
+- **Opening hours are answered by the app, not the retriever.**
+  The hours (Mon–Fri 8:00 am–6:00 pm, Sat 8:00 am–2:00 pm, Sun
+  closed) are recorded in `answer.py` for the fictional clinic —
+  a real clinic would replace them with its own. An opening-hours
+  question gets the hours with no citations, because hours are clinic
+  information, not a retrieved service.
 - **Fictional clinic.** "Sydney Harbour Dental" does not exist;
   all services, prices and policies are invented for this case.
 
 ## Build plan
 
-1. **Scaffold + retriever (this commit, 2026-12-10):** README,
+1. **Scaffold + retriever (2026-12-10):** README,
    10 services in `data/services.json`, `retrieval.py` (stdlib
    TF-IDF + category / max-price / age filters + medical-advice
    decline). 18 tests.
-2. **Ask endpoint (day 2):** FastAPI `POST /ask` (`app.py`,
-   `answer.py`) — grounded answer with citations + "not a
-   service we offer" fallback + medical-advice decline.
+2. **Ask endpoint (this commit, 2026-12-11):** FastAPI `POST /ask`
+   (`app.py`, `answer.py`) — grounded answer with citations +
+   "not a service we offer" fallback + medical-advice decline
+   (`declined: true`, no citations) + opening-hours answer.
    MIN_SCORE 0.15. Template answer only; no LLM provider yet.
-   Clinic opening hours recorded in the app.
+   Clinic opening hours recorded in the app. 20 ask tests;
+   38 tests in total.
 3. **Appointment enquiry capture (day 3):** `POST /bookings` +
    `GET /bookings?date=` — name, phone, preferred date/time,
    reason; duplicate guard; JSON store with atomic writes.
