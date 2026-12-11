@@ -18,6 +18,11 @@ points the patient to the clinic.
 - Keeps clinical questions safe: a patient asking "do I need a
   root canal" gets a decline and the clinic's phone number, never
   a service description dressed up as advice.
+- Takes appointment enquiries after hours: name, phone, service
+  and preferred date/time, with the slot checked against opening
+  hours and the service's age limits — a teenager cannot book
+  whitening, and the same service cannot be double-booked at
+  the same time. The clinic confirms each enquiry by phone.
 
 ## How it works
 
@@ -94,7 +99,7 @@ clinic confirms the fee at the appointment.
   unrelated questions over MIN_SCORE — the same fix the Cafe
   Menu Assistant needed on its day 4.
 
-## Run it (day 2 — /ask endpoint)
+## Run it (day 3 — /ask + /bookings)
 
 ```bash
 cd "04 - RAG/05 - Dental Clinic Assistant"
@@ -103,7 +108,7 @@ uvicorn app:app --reload        # -> http://127.0.0.1:8000/docs
 ```
 
 ```bash
-python -m pytest tests/ -v   # 38 tests (18 retriever + 20 ask)
+python -m pytest tests/ -v   # 62 tests (18 retriever + 20 ask + 24 bookings)
 ```
 
 The retriever also runs from the command line:
@@ -139,12 +144,52 @@ curl -X POST http://127.0.0.1:8000/ask \
 curl http://127.0.0.1:8000/health   # {"status": "ok", "items": 10, "provider": "template"}
 ```
 
+`POST /bookings` takes `name`, `phone`, `service_id`, `date`
+(`YYYY-MM-DD`) and `time` (`HH:MM`), plus optional `reason`,
+`age` and `client_booking_id`, and returns the booking with a
+per-day id (`BK-20261214-0001`) and `status: "received"` — an
+enquiry the clinic confirms by phone, not a confirmed
+appointment. The service must exist; the patient's age must
+meet the service's age limits; the date must be within 90 days,
+on a day the clinic is open, at a time inside opening hours,
+starting on the hour or half hour; and the service must be free
+at that date and time (a taken slot is 409). Posting the same
+`client_booking_id` twice returns the original booking with
+200 instead of creating a second one.
+
+```bash
+curl -X POST http://127.0.0.1:8000/bookings \
+  -H "Content-Type: application/json" \
+  -d '{"name": "Alex Chen", "phone": "0412 345 678", "service_id": "DC-001", "date": "2026-12-14", "time": "09:30", "reason": "six-monthly check-up", "client_booking_id": "web-form-123"}'
+curl -X POST http://127.0.0.1:8000/bookings \
+  -H "Content-Type: application/json" \
+  -d '{"name": "Alex Chen", "phone": "0412 345 678", "service_id": "DC-006", "date": "2026-12-14", "time": "09:30", "age": 16}'
+# -> 422: Teeth Whitening is for patients aged 18 and over
+curl "http://127.0.0.1:8000/bookings?date=2026-12-14"   # that day's book
+curl http://127.0.0.1:8000/bookings                     # all enquiries
+```
+
+Bookings are stored in `data/bookings.json` (a JSON list, written
+atomically — temp file + rename, so a crash mid-write never
+leaves a half-written store). The file is committed empty (`[]`)
+and rewritten on each booking.
+
 ## Honest limits
 
-- **No live LLM yet.** Day 2 answers from the template composer
+- **No live LLM yet.** Day 3 answers from the template composer
   only — no provider is called, nothing costs money. The
   provider swap (Azure OpenAI first, Groq fallback) comes on
   day 5.
+- **Bookings are enquiries, not confirmed appointments.**
+  Nothing here holds a chair or notifies the patient — the
+  clinic confirms each enquiry by phone. There is no
+  cancellation or rescheduling yet, and no reminder.
+- **The booking store is a local JSON file, with no auth.**
+  Anyone who can reach the server can list the enquiries, and
+  two servers must not share the same store file — there is no
+  locking, only atomic writes. Fine for a local demo; a real
+  clinic needs a database and auth before this goes anywhere
+  near patients.
 - **Prices are indicative, not quotes.** The final fee is set
   after the dentist sees the patient.
 - **Not clinical advice.** Nothing here diagnoses, triages or
@@ -173,9 +218,17 @@ curl http://127.0.0.1:8000/health   # {"status": "ok", "items": 10, "provider": 
    MIN_SCORE 0.15. Template answer only; no LLM provider yet.
    Clinic opening hours recorded in the app. 20 ask tests;
    38 tests in total.
-3. **Appointment enquiry capture (day 3):** `POST /bookings` +
-   `GET /bookings?date=` — name, phone, preferred date/time,
-   reason; duplicate guard; JSON store with atomic writes.
+3. **Appointment enquiry capture (this commit, 2026-12-12):**
+   FastAPI `POST /bookings` + `GET /bookings?date=`
+   (`app.py`, `bookings.py`) — name, phone, service, date/time,
+   reason; service must exist, age must meet the service's age
+   limits, slot inside opening hours (Mon–Fri 8:00 am–6:00 pm,
+   Sat 8:00 am–2:00 pm, Sun closed) and on the hour or half
+   hour; one booking per service + slot (409 on a taken slot);
+   `client_booking_id` makes a retry return the original
+   booking (200) instead of a second one. JSON store
+   (`data/bookings.json`) with atomic writes. 24 booking tests;
+   62 tests in total.
 4. **Evaluation (day 4):** golden set (`eval/golden.jsonl`, ~20
    questions) + stdlib Recall@5 scorer (`eval/score_recall.py`);
    re-tune MIN_SCORE on the real questions.
