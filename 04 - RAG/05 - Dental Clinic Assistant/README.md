@@ -92,14 +92,16 @@ clinic confirms the fee at the appointment.
   above it ("check-up and clean" → DC-001, "toothache" → DC-002)
   and unrelated questions stay under it ("do you do botox"
   scores 0.000). The threshold is a property of this 10-service
-  dataset, not a constant — re-tune it when the dataset grows
-  (day 4).
+  dataset, not a constant. Day 4 measured it against the golden
+  set: highest unanswerable score 0.136, lowest relevant hit
+  0.287, so 0.15 sits inside the gap — re-tune from
+  `eval/score_recall.py`'s printed gap when the dataset grows.
 - **Single-letter tokens are dropped.** "a" and "i" carry no
   service meaning, but they matched often enough to push
   unrelated questions over MIN_SCORE — the same fix the Cafe
   Menu Assistant needed on its day 4.
 
-## Run it (day 3 — /ask + /bookings)
+## Run it (day 4 — /ask + /bookings + evaluation)
 
 ```bash
 cd "04 - RAG/05 - Dental Clinic Assistant"
@@ -108,7 +110,7 @@ uvicorn app:app --reload        # -> http://127.0.0.1:8000/docs
 ```
 
 ```bash
-python -m pytest tests/ -v   # 62 tests (18 retriever + 20 ask + 24 bookings)
+python -m pytest tests/ -v   # 70 tests (18 retriever + 20 ask + 24 bookings + 8 eval)
 ```
 
 The retriever also runs from the command line:
@@ -174,9 +176,36 @@ atomically — temp file + rename, so a crash mid-write never
 leaves a half-written store). The file is committed empty (`[]`)
 and rewritten on each booking.
 
+## Evaluation (2026-12-13)
+
+`eval/golden.jsonl` holds 24 questions in four kinds: 14
+answerable (every service is the expected answer to at least
+one), 4 unanswerable, 3 medical-advice questions that must be
+declined, and 3 age-excluded questions where an age-limited
+service must not appear at all (whitening and implants at 16,
+the children's check-up at 30). Each row also records an
+`acceptable_answer` and `must_not` rubric for scoring answer
+prose on day 5.
+
+```bash
+python eval/score_recall.py   # Recall@5 + safety kinds + MIN_SCORE gap
+```
+
+The scorer is stdlib only and judges retrieval, not prose: an
+answerable question passes only if a relevant service is in the
+top 5 **and** scores at or above MIN_SCORE (below it, `/ask`
+falls back); an unanswerable question passes only if its top
+score stays below MIN_SCORE; a declined question must return
+no results; an excluded service must not appear. It prints the
+MIN_SCORE gap — highest unanswerable score 0.136, lowest
+relevant hit 0.287 — which is what makes 0.15 a measured
+threshold for this dataset rather than a copied constant.
+Result on 2026-12-13: Recall@5 14/14 = 1.000 (all at rank 1),
+unanswerable 4/4, declined 3/3, excluded 3/3.
+
 ## Honest limits
 
-- **No live LLM yet.** Day 3 answers from the template composer
+- **No live LLM yet.** Day 4 answers from the template composer
   only — no provider is called, nothing costs money. The
   provider swap (Azure OpenAI first, Groq fallback) comes on
   day 5.
@@ -211,14 +240,14 @@ and rewritten on each booking.
    10 services in `data/services.json`, `retrieval.py` (stdlib
    TF-IDF + category / max-price / age filters + medical-advice
    decline). 18 tests.
-2. **Ask endpoint (this commit, 2026-12-11):** FastAPI `POST /ask`
+2. **Ask endpoint (2026-12-11):** FastAPI `POST /ask`
    (`app.py`, `answer.py`) — grounded answer with citations +
    "not a service we offer" fallback + medical-advice decline
    (`declined: true`, no citations) + opening-hours answer.
    MIN_SCORE 0.15. Template answer only; no LLM provider yet.
    Clinic opening hours recorded in the app. 20 ask tests;
    38 tests in total.
-3. **Appointment enquiry capture (this commit, 2026-12-12):**
+3. **Appointment enquiry capture (2026-12-12):**
    FastAPI `POST /bookings` + `GET /bookings?date=`
    (`app.py`, `bookings.py`) — name, phone, service, date/time,
    reason; service must exist, age must meet the service's age
@@ -229,9 +258,13 @@ and rewritten on each booking.
    booking (200) instead of a second one. JSON store
    (`data/bookings.json`) with atomic writes. 24 booking tests;
    62 tests in total.
-4. **Evaluation (day 4):** golden set (`eval/golden.jsonl`, ~20
-   questions) + stdlib Recall@5 scorer (`eval/score_recall.py`);
-   re-tune MIN_SCORE on the real questions.
+4. **Evaluation (this commit, 2026-12-13):** golden set
+   (`eval/golden.jsonl`, 24 questions: 14 answerable, 4
+   unanswerable, 3 declined, 3 age-excluded) + stdlib Recall@5
+   scorer (`eval/score_recall.py`) covering all four kinds;
+   MIN_SCORE 0.15 confirmed inside the measured gap
+   (0.136–0.287). Recall@5 14/14. 8 eval tests; 70 tests in
+   total.
 5. **Provider swap (day 5):** Azure OpenAI first, Groq
    fallback, stdlib `urllib`, retry + fallback wrapper;
    `eval/cost.py` measures cost per 100 questions (retrieval
@@ -242,5 +275,5 @@ and rewritten on each booking.
 - No live-provider eval run — nothing here has called an API or
   cost money yet.
 - The services list is 10 invented treatments. A real clinic
-  would replace `data/services.json` and re-tune MIN_SCORE on
-  its real questions.
+  would replace `data/services.json`, re-run the golden set and
+  re-tune MIN_SCORE from the printed gap.
