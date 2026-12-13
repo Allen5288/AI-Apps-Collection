@@ -101,7 +101,7 @@ clinic confirms the fee at the appointment.
   unrelated questions over MIN_SCORE — the same fix the Cafe
   Menu Assistant needed on its day 4.
 
-## Run it (day 4 — /ask + /bookings + evaluation)
+## Run it (day 5 — /ask + /bookings + evaluation + provider)
 
 ```bash
 cd "04 - RAG/05 - Dental Clinic Assistant"
@@ -110,7 +110,7 @@ uvicorn app:app --reload        # -> http://127.0.0.1:8000/docs
 ```
 
 ```bash
-python -m pytest tests/ -v   # 70 tests (18 retriever + 20 ask + 24 bookings + 8 eval)
+python -m pytest tests/ -v   # 100 tests (18 retriever + 20 ask + 24 bookings + 8 eval + 18 providers + 12 app-provider)
 ```
 
 The retriever also runs from the command line:
@@ -128,7 +128,9 @@ python retrieval.py "do I need a root canal"
 (1–5, default 3), `category`, `max_price` and `age`, and returns
 `answer`, `citations` (service id, name, score), `fallback`,
 `declined` (true only for a medical-advice decline) and
-`provider` (`"template"` until day 5 wires a provider in).
+`provider` (`azure` | `groq` | `template` — which path wrote
+the answer; see Day 5 below). With no provider configured it
+answers from the template, exactly as on day 2.
 
 ```bash
 curl -X POST http://127.0.0.1:8000/ask \
@@ -144,6 +146,17 @@ curl -X POST http://127.0.0.1:8000/ask \
   -H "Content-Type: application/json" \
   -d '{"question": "what are your opening hours"}'
 curl http://127.0.0.1:8000/health   # {"status": "ok", "items": 10, "provider": "template"}
+```
+
+Configure the provider (optional — without it, /ask answers
+from the template):
+
+```bash
+export LLM_PROVIDER=azure            # default; groq also works
+export AZURE_OPENAI_ENDPOINT=https://<resource>.openai.azure.com
+export AZURE_OPENAI_DEPLOYMENT=gpt-4o
+export AZURE_OPENAI_API_KEY=<redacted>
+# export GROQ_API_KEY=<redacted>     # enables the Groq fallback
 ```
 
 `POST /bookings` takes `name`, `phone`, `service_id`, `date`
@@ -203,12 +216,174 @@ threshold for this dataset rather than a copied constant.
 Result on 2026-12-13: Recall@5 14/14 = 1.000 (all at rank 1),
 unanswerable 4/4, declined 3/3, excluded 3/3.
 
+## 2026-12-14 — Day 5: provider swap + cost per 100 questions (CASE FINISHED)
+
+The ask endpoint answered from a template; today it answers from
+a provider, behind the same response shape. The swap follows the
+provider-abstraction pattern from the Knowledge Notes
+(`05 - AI/03 - Provider-Abstraction.md`, Parts 1–2) and the
+finished Physio Clinic Assistant (`03 - Physio Clinic
+Assistant`), Real Estate Enquiry Assistant
+(`02 - Real Estate Enquiry Assistant`) and Cafe Menu Assistant
+(`04 - Cafe Menu Assistant`): one narrow interface, one error
+type, adapters that differ only in wiring, and retry + fallback
+policy outside the adapters. Same direction as the earlier
+swaps: Azure OpenAI first, Groq as the fallback provider.
+
+### The interface — `providers.py`
+
+One `generate()` shape, one result shape, one error type
+(`LLMError.kind`: `rate_limited` | `auth` | `timeout` |
+`blocked` | `provider_error`). Adapters differ only in wiring:
+Groq is OpenAI-compatible (model name in the request,
+`Authorization: Bearer`); Azure OpenAI takes the model as a
+*deployment* name in the URL plus `api-version`, and an
+`api-key` header. Both call the chat-completions REST endpoint
+with stdlib `urllib` — no new dependencies, so
+`requirements.txt` only changed its comment. HTTP failures map
+onto `LLMError.kind`: 429 → `rate_limited`, 401/403 → `auth`,
+content-filter 400 → `blocked`, everything else →
+`provider_error`.
+
+Selection is config, not code: `LLM_PROVIDER=azure` (default;
+Groq is the fallback when `GROQ_API_KEY` is also set),
+`LLM_PROVIDER=groq` (`GROQ_API_KEY`, optional `GROQ_MODEL`,
+default `llama-3.3-70b-versatile`; Azure is the fallback when
+its vars are also set), or `LLM_PROVIDER=none` (template
+only). When the selected provider is not configured, the app
+starts anyway and /ask answers from the template — a missing
+key must never take the after-hours phone offline. The same
+applies at request time: if the provider call fails, /ask
+answers from the template and logs the failure server-side.
+The response says which path wrote it (`provider`: `azure` |
+`groq` | `template`), and `/health` reports it too, so an eval
+is judged on the provider that actually answered.
+
+`RetryingClient` wraps any client: retry only what retrying can
+fix (`rate_limited` / `timeout` / `provider_error`, up to 3
+attempts, exponential back-off with jitter, capped at 30 s);
+`auth` and `blocked` fail fast. When a second provider is
+configured, one switch to it is tried; if it fails too, the
+template answers.
+
+### What the model is — and is not — allowed to do
+
+`answer.generate_answer()` keeps the same contract as the
+template: same inputs (question + retrieved services), same
+outputs (answer + citations + fallback). The model only writes
+the prose. The system prompt gives it the retrieved services
+(name, indicative price, category, duration, age limits,
+description, suitability) and the clinic's rules: every fact
+must come from them; name each service and its price exactly
+as given, always as an indicative starting price, never a
+quoted fee; no other dollar figure or treatment; never
+diagnose, never say whether the patient needs a treatment,
+never recommend one service over another for their condition;
+state age limits where a service has them. The citations are
+computed from the retriever's results, never from the model,
+so a citation always names a service the retriever returned.
+Temperature is 0.0: factual answers get no sampling variation.
+
+The safety order did not move with the swap. Medical-advice
+questions are still declined before retrieval runs, and
+opening-hours questions are still answered from the hours in
+`answer.py` — both return before the provider is reached, so a
+model can never reword a decline into advice. A question with
+nothing above MIN_SCORE still returns the "not a service we
+offer" fallback, and no provider call is made. The age filter
+still prunes before ranking, so an age-limited service the
+patient is too young for is never in the prompt at all.
+
+### Results — 2026-12-14
+
+| Gate | 13 Dec baseline | 14 Dec (this commit) |
+|---|---|---|
+| Recall@5 (14 answerable) | 14/14 | 14/14 (day-4 run; retrieval.py untouched) |
+| Unanswerable / declined / excluded | 4/4, 3/3, 3/3 | same (retrieval untouched) |
+| Provider that answered | template | template |
+
+Read the table carefully: **this run answered from the
+template, not from Azure** — no Azure or Groq key is configured
+in the environment this commit was prepared in, so the provider
+path is exercised by the new offline tests (mocked transport,
+stub provider), not by a live eval run. Retrieval is unchanged
+— `retrieval.py` is untouched by this commit, so the day-4
+numbers still describe the retriever. To get the true Azure
+numbers, set the `AZURE_OPENAI_*` vars, re-run
+`python eval/score_recall.py`, and score the /ask prose against
+the golden set's `acceptable_answer` / `must_not` rubric; the
+response records the provider, so a template run can never be
+mistaken for an Azure run.
+
+### Cost per 100 questions — `eval/cost.py`
+
+The only step that costs money here is generation. Retrieval is
+the stdlib TF-IDF retriever running in-process: no embedding
+API, no vector store, no per-query retrieval charge.
+
+Token counts are **not yet measured for this clinic**: the
+defaults (250 in / 150 out) are carried over from the Physio
+Clinic Assistant (measured there at ~212 mean prompt tokens /
+~143 mean answer tokens). Dental prompts carry a price,
+duration, age limits and a suitability note per service, so
+they may run longer than the cafe's one-line menu items — run
+`python eval/cost.py --measure` against the golden set before
+budgeting. Rates are indicative Nov 2026 list prices, same
+table as the earlier cases — verify on the pricing page before
+budgeting.
+
+| | Groq LLaMA 3 70B | Azure GPT-4o |
+|---|---|---|
+| Generation (100 x 250 in + 150 out) | ~$0.03 | ~$0.21 |
+| Embeddings | $0 (none — TF-IDF in-process) | $0 |
+| Vector store | $0 (none) | $0 |
+| **Total per 100 questions** | **~$0.03** | **~$0.21** |
+
+Azure costs ~8x Groq per question — but both are under a
+quarter per 100 questions, so at clinic volume (a few hundred
+after-hours questions a month) the difference is cents, not
+dollars. The decision is not price: it is the managed service,
+the SLA and Azure data residency on one side, and the
+usage-based bill with no standing cost on the other. If cost
+is the driver, stay on Groq and re-check the rates each
+quarter.
+
+### What was tested
+
+- `tests/test_providers.py`, 18 offline unit tests (mocked
+  transport, no keys): Azure + Groq request shapes (URL,
+  headers, payload), error mapping (429/401/403/content-filter/
+  500/no-choices), provider selection (`azure` default, `groq`,
+  `none`, unconfigured → template, unknown → ValueError),
+  retry on 429 then success, no retry on `auth`, one fallback
+  switch to the second provider, back-off growth + cap.
+- `tests/test_app_provider.py`, 12 TestClient tests (stub
+  provider, no keys): /ask answers from the provider and
+  reports `provider: azure` with the stub's answer and the
+  retriever's citations; fallback, declined and opening-hours
+  questions make no provider call; a failing provider falls
+  back to the template with citations intact; template answer,
+  fallback and validation unchanged; bookings still work
+  (201 / idempotent retry / list by date / under-age 422 /
+  unknown service 422).
+
+**Case finished.** The assistant answers service questions
+from the clinic's own list (provider prose when configured,
+template otherwise), declines medical advice before retrieval,
+keeps age-limited services away from under-age patients, takes
+appointment enquiries with slot and age checks, and has a
+golden set plus a cost model to judge any future change by.
+
 ## Honest limits
 
-- **No live LLM yet.** Day 4 answers from the template composer
-  only — no provider is called, nothing costs money. The
-  provider swap (Azure OpenAI first, Groq fallback) comes on
-  day 5.
+- **No live-provider run yet.** Day 5 wired Azure OpenAI first
+  with Groq fallback, but no key was configured when it landed,
+  so /ask still answered from the template and nothing has cost
+  money. The provider path is covered by offline tests (mocked
+  transport, stub provider); the first live run still needs the
+  golden set's `acceptable_answer` / `must_not` rubric scored
+  against real prose, and `eval/cost.py --measure` run for real
+  token counts.
 - **Bookings are enquiries, not confirmed appointments.**
   Nothing here holds a chair or notifies the patient — the
   clinic confirms each enquiry by phone. There is no
@@ -258,22 +433,30 @@ unanswerable 4/4, declined 3/3, excluded 3/3.
    booking (200) instead of a second one. JSON store
    (`data/bookings.json`) with atomic writes. 24 booking tests;
    62 tests in total.
-4. **Evaluation (this commit, 2026-12-13):** golden set
+4. **Evaluation (2026-12-13):** golden set
    (`eval/golden.jsonl`, 24 questions: 14 answerable, 4
    unanswerable, 3 declined, 3 age-excluded) + stdlib Recall@5
    scorer (`eval/score_recall.py`) covering all four kinds;
    MIN_SCORE 0.15 confirmed inside the measured gap
    (0.136–0.287). Recall@5 14/14. 8 eval tests; 70 tests in
    total.
-5. **Provider swap (day 5):** Azure OpenAI first, Groq
-   fallback, stdlib `urllib`, retry + fallback wrapper;
-   `eval/cost.py` measures cost per 100 questions (retrieval
-   free — TF-IDF in-process). **Case finished.**
+5. **Provider swap + cost (2026-12-14):** Azure OpenAI first,
+   Groq fallback, stdlib `urllib`, retry + fallback wrapper
+   (`providers.py`); `answer.generate_answer()` behind the same
+   contract as the template, with declines, opening hours and
+   the fallback never reaching the provider;
+   `eval/cost.py` prices cost per 100 questions (~$0.03 Groq /
+   ~$0.21 Azure at the carried-over 250 in / 150 out defaults,
+   retrieval free — TF-IDF in-process). No live key was
+   configured, so this run answered from the template. 30 new
+   tests; 100 in total. **Case finished.**
 
 ## Not yet
 
-- No live-provider eval run — nothing here has called an API or
-  cost money yet.
+- No live-provider eval run — the provider is wired and tested
+  offline, but nothing here has called a live API or cost money
+  yet. Set the `AZURE_OPENAI_*` vars and score the golden set's
+  rubric against real answers before trusting the prose.
 - The services list is 10 invented treatments. A real clinic
   would replace `data/services.json`, re-run the golden set and
   re-tune MIN_SCORE from the printed gap.
