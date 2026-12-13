@@ -2,11 +2,13 @@
 
 FastAPI server: POST /ask retrieves matching services with the
 stdlib TF-IDF retriever, answers from them (see answer.py), and
-returns the answer with citations. The answer prose comes from
-the template composer only — no LLM provider is configured yet
-(day 5 wires Azure OpenAI first, Groq fallback, the same way the
-Cafe Menu Assistant does). Until then /ask works offline and a
-missing key can never take the clinic's after-hours phone offline.
+returns the answer with citations. Day 5 wired in the provider:
+Azure OpenAI first, Groq fallback (providers.py), the same way
+the Cafe Menu Assistant does. When no provider is configured —
+or its call fails — /ask answers from the template composer
+instead, so a missing key can never take the clinic's
+after-hours phone offline. The response records which path
+wrote each answer (`provider`: azure | groq | template).
 
 Safety order inside /ask, before retrieval runs:
 1. Medical-advice questions are declined outright
@@ -37,6 +39,12 @@ Run:
     pip install -r requirements.txt
     uvicorn app:app --reload        # -> http://127.0.0.1:8000/docs
 
+Configure the provider (see providers.py for the full list):
+    export LLM_PROVIDER=azure
+    export AZURE_OPENAI_ENDPOINT=https://<resource>.openai.azure.com
+    export AZURE_OPENAI_DEPLOYMENT=gpt-4o
+    export AZURE_OPENAI_API_KEY=<redacted>
+
 Try:
     curl -X POST http://127.0.0.1:8000/ask \\
       -H "Content-Type: application/json" \\
@@ -60,12 +68,19 @@ Try:
 from __future__ import annotations
 
 import json
+import os
+import sys
 from datetime import date, time
 
 from fastapi import FastAPI, HTTPException, Query, Response
 from pydantic import BaseModel, Field, field_validator
 
-from answer import compose_answer, compose_hours_answer, is_opening_hours_query
+from answer import (
+    compose_answer,
+    compose_hours_answer,
+    generate_answer,
+    is_opening_hours_query,
+)
 from bookings import (
     BOOKINGS_PATH,
     BookingStore,
@@ -73,6 +88,7 @@ from bookings import (
     is_valid_phone,
     validate_slot,
 )
+from providers import DEFAULT_PROVIDER, get_provider
 from retrieval import DATA_PATH, MIN_SCORE, Retriever, decline_reason
 
 app = FastAPI(title="Dental Clinic Assistant")
@@ -93,10 +109,15 @@ SERVICE_IDS = {item["id"]: item for item in RETRIEVER.items}
 # this with a store in a temp directory (see tests/test_bookings.py).
 BOOKING_STORE = BookingStore(BOOKINGS_PATH)
 
-# Template only until day 5 wires the provider in. The response
-# still carries the field, so the eval (day 4) and the provider
-# swap (day 5) can record which path wrote each answer.
-PROVIDER_NAME = "template"
+# The LLM provider for /ask, built once at import from the env
+# (see providers.get_provider). None when no provider is
+# configured — /ask then answers from the template composer.
+PROVIDER = get_provider()
+PROVIDER_NAME = (
+    os.environ.get("LLM_PROVIDER", DEFAULT_PROVIDER).lower()
+    if PROVIDER is not None
+    else "template"
+)
 
 
 class AskRequest(BaseModel):
@@ -208,12 +229,29 @@ def ask(body: AskRequest) -> AskResponse:
         )
         if r["score"] >= MIN_SCORE
     ]
-    answered = compose_answer(body.question, results)
+    # Declines and opening hours returned above, before this
+    # point: the provider only ever sees a service question with
+    # retrieved services, and never a fallback question either.
+    provider_name = "template"
+    if PROVIDER is not None and results:
+        try:
+            answered = generate_answer(body.question, results, PROVIDER)
+            provider_name = PROVIDER_NAME
+        except Exception as exc:
+            # The provider failed (rate limit, auth, timeout, filter)
+            # — answer from the template instead of failing the
+            # question. The error is logged server-side with no
+            # provider internals in the response.
+            print(f"[ask] provider failed ({exc}); "
+                  "falling back to template answer", file=sys.stderr)
+            answered = compose_answer(body.question, results)
+    else:
+        answered = compose_answer(body.question, results)
     return AskResponse(
         answer=answered["answer"],
         citations=answered["citations"],
         fallback=answered["fallback"],
-        provider=PROVIDER_NAME,
+        provider=provider_name,
     )
 
 
