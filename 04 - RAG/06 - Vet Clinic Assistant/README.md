@@ -1,0 +1,183 @@
+# Vet Clinic Assistant — RAG for a suburban vet clinic
+
+A retrieval-augmented assistant for a small suburban vet clinic
+("Banksia Street Vet" — fictional). It answers owner questions
+from the clinic's own list of services, and will take appointment
+enquiries. It never invents a price, a service or a diagnosis —
+if the answer is not in the services list, it says so, and if the
+question asks for veterinary advice about a particular animal, it
+declines and points the owner to the clinic.
+
+## What it does for the business
+
+- Answers after-hours questions ("how much is a puppy
+  vaccination?", "do you microchip cats?", "what does desexing
+  involve?") without someone on the phone.
+- Keeps species-specific services safe: a cat owner asking about
+  vaccination is never shown the puppy course, and a dog owner
+  is never shown cat desexing. Some prevention products are safe
+  for dogs and dangerous for cats, so species is safety data,
+  not a preference.
+- Keeps clinical questions safe: an owner asking "does my dog
+  need desexing" or "how much paracetamol can I give my cat"
+  gets a decline and the clinic's advice to call, never a
+  service description dressed up as advice.
+
+## How it works
+
+```
+services.json → chunks (one per service) → TF-IDF retriever
+  → top-k services + filters → provider answer (day 5) or
+    template answer (day 2)
+  → "not a service we offer" fallback / vet-advice decline
+```
+
+Same discipline as the finished Dental Clinic Assistant
+(`05 - Dental Clinic Assistant`), Physio Clinic Assistant
+(`03 - Physio Clinic Assistant`) and Cafe Menu Assistant
+(`04 - Cafe Menu Assistant`): a golden test set, faithfulness
+checking, and cost measured per 100 questions before any
+provider swap is judged.
+
+## Data
+
+`data/services.json` — 10 services for a fictional suburban vet
+clinic. All services, prices and suitability notes are invented
+for this case; no real clinic's price list is used. Swap in the
+clinic's real services by keeping the same fields.
+
+**Prices are indicative starting prices, not quoted fees.**
+The final fee depends on the vet's assessment, the animal's
+weight and sex (for surgery), and any treatment actually
+needed — the assistant says so, and the clinic confirms the fee
+before treatment.
+
+| Field | Meaning |
+|---|---|
+| id, name, category | Which service / general, emergency, preventive, surgery or dental |
+| description | What the retriever searches |
+| price_aud | Indicative starting price in Australian dollars |
+| duration_minutes | Typical appointment length |
+| species | `["dog"]`, `["cat"]` or both — the hard safety filter |
+| min_age_weeks, max_age_weeks | Age limits in weeks, or `null` when there is none |
+| suitability | Who the service suits, in plain English |
+| tags | Extra search words (synonyms owners actually use) |
+
+## Retrieval rules
+
+- **Filters prune before ranking.** Category, max price,
+  species and pet age remove services from the candidates
+  first; TF-IDF then ranks only what is left. A cheap
+  preventive service can never outrank the care the owner
+  actually asked about.
+- **The species filter is a hard filter, never a ranking
+  tweak.** A dog-only service (puppy vaccination, dog
+  desexing) is removed from the candidates entirely when the
+  pet is a cat, before any scoring — however well the words
+  match, and the same the other way for cat-only services.
+  Pet age in weeks works the same way: the kitten course is
+  8–52 weeks, the senior screen is 7 years (364 weeks) and
+  over. Ranking can only order suitable answers; it can never
+  rescue an unsuitable one.
+- **No veterinary advice, ever.** Questions asking for a
+  diagnosis, a treatment decision or a dose ("does my dog
+  need desexing", "is my cat sick", "how much paracetamol")
+  are declined before retrieval runs — `search()` returns no
+  results and `decline_reason()` explains why. Asking *about*
+  a service ("what does cat desexing involve") still works;
+  asking whether *your pet needs one* does not. The decline
+  message tells the owner to call the clinic, or the emergency
+  animal hospital after hours.
+- **Suitability notes are claims the clinic makes, not facts
+  the retriever checks.** The retriever trusts the `species`,
+  age and `suitability` fields in `services.json`; if the
+  clinic changes a policy, the data must change with it. The
+  species field is the safety-critical one — it is what the
+  hard filter reads.
+- **MIN_SCORE 0.15.** Same starting threshold as the Dental
+  Clinic Assistant, checked the same way on day 1: genuine
+  service questions score well above it ("puppy vaccination"
+  → VC-003 at 0.623) and unrelated questions stay under it
+  ("do you board horses" tops out at 0.092). The threshold is
+  a property of this 10-service dataset, not a constant —
+  day 4 measures it against the golden set and re-tunes from
+  the printed gap if needed.
+- **Single-letter tokens are dropped.** "a" and "i" carry no
+  service meaning, but they matched often enough to push
+  unrelated questions over MIN_SCORE in the earlier cases.
+
+## Run it (day 1 — retriever only)
+
+The retriever is stdlib only and runs from the command line:
+
+```bash
+cd "04 - RAG/06 - Vet Clinic Assistant"
+python retrieval.py "puppy vaccination"
+python retrieval.py "emergency" --top-k 2
+python retrieval.py "desexing" --species cat
+python retrieval.py "vaccination" --species cat --age-weeks 10
+python retrieval.py "dental teeth clean" --max-price 600
+python retrieval.py "does my dog need desexing"
+python -m pytest tests/test_retrieval.py -v   # 18 tests
+```
+
+## Honest limits
+
+- **Retriever only so far.** No `/ask` endpoint, no bookings,
+  no provider yet — those are days 2, 3 and 5 below. Nothing
+  here has called a live API or cost money.
+- **Prices are indicative, not quotes.** The final fee is set
+  after the vet sees the animal; surgery prices depend on
+  weight and sex.
+- **Not veterinary advice.** Nothing here diagnoses, triages
+  or recommends treatment for a particular animal. The
+  retriever declines those questions by design, and the
+  decline is tested.
+- **Opening hours are not in the data.** An opening-hours
+  question scores below MIN_SCORE rather than being answered
+  from a service description; day 2 records the hours in the
+  app instead of inventing them here.
+- **Fictional clinic.** "Banksia Street Vet" does not exist;
+  all services, prices and policies are invented for this
+  case.
+
+## Build plan
+
+1. **Scaffold + retriever (2026-12-15):** README,
+   10 services in `data/services.json`, `retrieval.py`
+   (stdlib TF-IDF + category / max-price / species /
+   age-in-weeks filters + vet-advice decline). 18 tests.
+2. **Ask endpoint:** FastAPI `POST /ask` (`app.py`,
+   `answer.py`) — grounded answer with citations +
+   "not a service we offer" fallback + vet-advice decline
+   (`declined: true`, no citations) + opening-hours answer.
+   Template answer only; no LLM provider yet.
+3. **Appointment enquiry capture:** FastAPI `POST /bookings`
+   + `GET /bookings?date=` (`app.py`, `bookings.py`) — owner
+   name, phone, pet name, species, service, date/time;
+   service must exist and suit the pet's species and age,
+   slot inside opening hours; one booking per service +
+   slot; `client_booking_id` makes a retry return the
+   original booking instead of a second one. JSON store
+   with atomic writes.
+4. **Evaluation:** golden set (`eval/golden.jsonl`:
+   answerable, unanswerable, vet-advice-declined and
+   species-excluded questions) + stdlib Recall@5 scorer
+   (`eval/score_recall.py`) covering all four kinds;
+   MIN_SCORE confirmed or re-tuned from the measured gap.
+5. **Provider swap + cost:** Azure OpenAI first, Groq
+   fallback, stdlib `urllib`, retry + fallback wrapper
+   (`providers.py`); generated answers behind the same
+   contract as the template, with declines, opening hours
+   and the fallback never reaching the provider;
+   `eval/cost.py` prices cost per 100 questions (retrieval
+   free — TF-IDF in-process). **Case finished** when this
+   lands green.
+
+## Not yet
+
+- No `/ask`, bookings, evaluation or provider — see the
+  build plan. The services list is 10 invented services; a
+  real clinic would replace `data/services.json`, re-run the
+  golden set (day 4) and re-tune MIN_SCORE from the printed
+  gap.
