@@ -27,8 +27,8 @@ declines and points the owner to the clinic.
 
 ```
 services.json → chunks (one per service) → TF-IDF retriever
-  → top-k services + filters → provider answer (day 5) or
-    template answer (day 2)
+  → top-k services + filters → template answer (day 2;
+    provider answer day 5)
   → "not a service we offer" fallback / vet-advice decline
 ```
 
@@ -106,7 +106,7 @@ before treatment.
   service meaning, but they matched often enough to push
   unrelated questions over MIN_SCORE in the earlier cases.
 
-## Run it (day 1 — retriever only)
+## Run it
 
 The retriever is stdlib only and runs from the command line:
 
@@ -121,11 +121,45 @@ python retrieval.py "does my dog need desexing"
 python -m pytest tests/test_retrieval.py -v   # 18 tests
 ```
 
+The `/ask` endpoint (day 2) needs FastAPI:
+
+```bash
+pip install -r requirements.txt
+uvicorn app:app --reload        # -> http://127.0.0.1:8000/docs
+curl -X POST http://127.0.0.1:8000/ask \
+  -H "Content-Type: application/json" \
+  -d '{"question": "how much is a puppy vaccination?"}'
+curl -X POST http://127.0.0.1:8000/ask \
+  -H "Content-Type: application/json" \
+  -d '{"question": "vaccination", "species": "cat", "age_weeks": 10}'
+curl -X POST http://127.0.0.1:8000/ask \
+  -H "Content-Type: application/json" \
+  -d '{"question": "does my dog need desexing"}'
+curl -X POST http://127.0.0.1:8000/ask \
+  -H "Content-Type: application/json" \
+  -d '{"question": "what are your opening hours"}'
+python -m pytest tests/ -v                    # 32 tests
+```
+
+`POST /ask` takes `question` plus optional `top_k`, `category`,
+`max_price`, `species` (`dog`/`cat`) and `age_weeks`, and returns
+`{answer, citations, fallback, declined}`. Safety order, before
+retrieval runs: vet-advice questions are declined
+(`declined: true`, no citations), then opening-hours questions
+are answered from the hours recorded in `answer.py` (Mon–Fri
+8:00 am–6:00 pm, Sat 8:00 am–2:00 pm, closed Sundays — fictional
+hours, not in `services.json`). Only then does retrieval run,
+with species/age filters pruning before ranking, and only
+results at or above MIN_SCORE are composed into the template
+answer with citations; below that, the "not a service we offer"
+fallback. `GET /health` reports the service count.
+
 ## Honest limits
 
-- **Retriever only so far.** No `/ask` endpoint, no bookings,
-  no provider yet — those are days 2, 3 and 5 below. Nothing
-  here has called a live API or cost money.
+- **Template answers only so far.** `/ask` composes its answer
+  from the matched services; no bookings and no provider yet —
+  those are days 3 and 5 below. Nothing here has called a live
+  API or cost money.
 - **Prices are indicative, not quotes.** The final fee is set
   after the vet sees the animal; surgery prices depend on
   weight and sex.
@@ -133,10 +167,10 @@ python -m pytest tests/test_retrieval.py -v   # 18 tests
   or recommends treatment for a particular animal. The
   retriever declines those questions by design, and the
   decline is tested.
-- **Opening hours are not in the data.** An opening-hours
-  question scores below MIN_SCORE rather than being answered
-  from a service description; day 2 records the hours in the
-  app instead of inventing them here.
+- **Opening hours are recorded in the app, not the data.**
+  `answer.py` holds the fictional clinic's hours and answers
+  hours questions from them, never from a service description;
+  a real clinic would replace them with its own.
 - **Fictional clinic.** "Banksia Street Vet" does not exist;
   all services, prices and policies are invented for this
   case.
@@ -147,11 +181,13 @@ python -m pytest tests/test_retrieval.py -v   # 18 tests
    10 services in `data/services.json`, `retrieval.py`
    (stdlib TF-IDF + category / max-price / species /
    age-in-weeks filters + vet-advice decline). 18 tests.
-2. **Ask endpoint:** FastAPI `POST /ask` (`app.py`,
-   `answer.py`) — grounded answer with citations +
-   "not a service we offer" fallback + vet-advice decline
-   (`declined: true`, no citations) + opening-hours answer.
-   Template answer only; no LLM provider yet.
+2. **Ask endpoint (2026-12-16):** FastAPI `POST /ask`
+   (`app.py`, `answer.py`) + `GET /health` — grounded template
+   answer with citations, "not a service we offer" fallback,
+   vet-advice decline (`declined: true`, no citations) checked
+   before opening hours, which are answered from `answer.py`.
+   Species/age/category/max-price filters pass through to the
+   retriever. 14 new tests, 32 total. No provider yet.
 3. **Appointment enquiry capture:** FastAPI `POST /bookings`
    + `GET /bookings?date=` (`app.py`, `bookings.py`) — owner
    name, phone, pet name, species, service, date/time;
@@ -176,8 +212,8 @@ python -m pytest tests/test_retrieval.py -v   # 18 tests
 
 ## Not yet
 
-- No `/ask`, bookings, evaluation or provider — see the
-  build plan. The services list is 10 invented services; a
+- No bookings, evaluation or provider yet — see the build
+  plan. The services list is 10 invented services; a
   real clinic would replace `data/services.json`, re-run the
   golden set (day 4) and re-tune MIN_SCORE from the printed
   gap.
