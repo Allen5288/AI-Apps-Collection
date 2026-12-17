@@ -39,6 +39,8 @@ services.json → chunks (one per service) → TF-IDF retriever
   → "not a service we offer" fallback / vet-advice decline
 booking enquiry → service + species + age + slot checks
   → data/bookings.json (atomic writes, status "received")
+eval/golden.jsonl → eval/score_recall.py → Recall@5, fallback,
+  decline and species-exclusion checks (day 4)
 ```
 
 Same discipline as the finished Dental Clinic Assistant
@@ -107,10 +109,9 @@ before treatment.
   Clinic Assistant, checked the same way on day 1: genuine
   service questions score well above it ("puppy vaccination"
   → VC-003 at 0.623) and unrelated questions stay under it
-  ("do you board horses" tops out at 0.092). The threshold is
-  a property of this 10-service dataset, not a constant —
-  day 4 measures it against the golden set and re-tunes from
-  the printed gap if needed.
+  ("do you board horses" tops out at 0.092). Day 4 measured it
+  against the golden set — see Evaluation below. The threshold
+  is a property of this 10-service dataset, not a constant.
 - **Single-letter tokens are dropped.** "a" and "i" carry no
   service meaning, but they matched often enough to push
   unrelated questions over MIN_SCORE in the earlier cases.
@@ -147,7 +148,7 @@ curl -X POST http://127.0.0.1:8000/ask \
 curl -X POST http://127.0.0.1:8000/ask \
   -H "Content-Type: application/json" \
   -d '{"question": "what are your opening hours"}'
-python -m pytest tests/ -v                    # 47 tests
+python -m pytest tests/ -v                    # 55 tests
 ```
 
 `POST /ask` takes `question` plus optional `top_k`, `category`,
@@ -196,11 +197,69 @@ clinic confirms by phone, not confirmed appointments.
 `GET /bookings?date=YYYY-MM-DD` lists one day's enquiries for
 the receptionist (omit `date` for all).
 
+## Evaluation (day 4, 2026-12-18)
+
+`eval/golden.jsonl` — 25 questions in four kinds, and
+`eval/score_recall.py` — a stdlib scorer over the retriever:
+
+```bash
+python eval/score_recall.py            # exit 0 only if all pass
+python -m pytest tests/test_eval.py -v # 8 tests
+```
+
+- **14 answerable** — every one of the 10 services is the
+  expected answer to at least one question, including synonym
+  phrasings owners actually use ("parvo puppy shots", "bad
+  breath tooth tartar"). A hit only counts if the relevant
+  service is in the top 5 **and** scores at or above
+  MIN_SCORE, because below that `/ask` takes the fallback.
+- **4 unanswerable** — boarding horses, grooming rabbits,
+  parking, payment plans. The top score must stay under
+  MIN_SCORE so `/ask` says "not a service we offer".
+- **3 declined** — "does my dog need desexing", "is my cat
+  sick", "how much paracetamol can I give my cat". Declined
+  before retrieval, however well the words match a service.
+- **4 excluded** — the puppy course must never appear for a
+  cat, the kitten course never for a dog, dog desexing never
+  for a cat, and the senior screen never for a 2-year-old.
+  Species and age are hard filters; this measures them.
+
+Each golden row also carries `acceptable_answer` and `must_not`
+— the human rubric for the answer text, recorded now so day 5
+can score provider answers against the same set. The scorer
+judges retrieval, not prose: retrieval decides whether an
+answer is grounded at all.
+
+The gates `tests/test_eval.py` enforces on every run (the
+scorer prints the same numbers, plus first-relevant-at-rank-1
+and the exact MIN_SCORE gap):
+
+| Check | Gate |
+|---|---|
+| Recall@5 (answerable) | 14/14 |
+| Unanswerable below MIN_SCORE | 4/4 |
+| Vet-advice declined | 3/3 |
+| Species/age excluded | 4/4 |
+| MIN_SCORE gap | highest unanswerable < 0.15 <= lowest relevant |
+
+MIN_SCORE stays at 0.15 only while the measured gap contains
+it. If a future service or phrasing closes the gap, the test
+fails first and the threshold moves to sit inside the new
+measured gap; the threshold never moves just to make a
+question pass.
+
 ## Honest limits
 
 - **Template answers only so far.** `/ask` composes its answer
   from the matched services; no provider yet — that is day 5
   below. Nothing here has called a live API or cost money.
+- **The golden set is small and self-written.** 25 questions
+  over 10 invented services, written by the same hand as the
+  retriever, so a perfect score shows the parts agree — not
+  that real owners phrase questions this way. A real clinic
+  would grow the set from actual enquiry logs. The scorer
+  judges retrieval only; answer prose is checked against the
+  `acceptable_answer` / `must_not` rubric by eye until day 5.
 - **Bookings are enquiries, not confirmed appointments.** The
   store is one JSON file with atomic writes and no locking —
   one process only, no reminders, no cancellation flow, and
@@ -246,11 +305,14 @@ the receptionist (omit `date` for all).
    makes a retry return the original booking (`200`) instead
    of a second one. JSON store with atomic writes, status
    `received`. 15 new tests, 47 total.
-4. **Evaluation:** golden set (`eval/golden.jsonl`:
-   answerable, unanswerable, vet-advice-declined and
-   species-excluded questions) + stdlib Recall@5 scorer
-   (`eval/score_recall.py`) covering all four kinds;
+4. **Evaluation (2026-12-18):** golden set
+   (`eval/golden.jsonl`: 14 answerable covering all
+   10 services, 4 unanswerable, 3 vet-advice-declined,
+   4 species/age-excluded) + stdlib Recall@5 scorer
+   (`eval/score_recall.py`) covering all four kinds, with the
+   `acceptable_answer` / `must_not` rubric recorded for day 5;
    MIN_SCORE confirmed or re-tuned from the measured gap.
+   8 new tests, 55 total.
 5. **Provider swap + cost:** Azure OpenAI first, Groq
    fallback, stdlib `urllib`, retry + fallback wrapper
    (`providers.py`); generated answers behind the same
@@ -262,8 +324,7 @@ the receptionist (omit `date` for all).
 
 ## Not yet
 
-- No evaluation or provider yet — see the build
-  plan. The services list is 10 invented services; a
-  real clinic would replace `data/services.json`, re-run the
-  golden set (day 4) and re-tune MIN_SCORE from the printed
-  gap.
+- No provider yet — see the build plan. The services list is
+  10 invented services; a real clinic would replace
+  `data/services.json`, re-run the golden set and re-tune
+  MIN_SCORE from the printed gap.
