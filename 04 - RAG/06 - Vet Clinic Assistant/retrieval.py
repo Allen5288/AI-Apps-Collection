@@ -85,11 +85,30 @@ DECLINE_MESSAGE = (
 )
 
 
+# Function words carry no service meaning, but they occur in
+# service descriptions often enough to match on their own: on
+# day 5 the golden set's "is there parking nearby" scored 0.193
+# against Emergency Vet Care on "is" / "there" alone — above
+# MIN_SCORE, so /ask would have answered a parking question with
+# emergency care. Dropping stopwords (as well as single-letter
+# tokens) takes every unanswerable golden question to 0.000 and
+# leaves the weakest genuine hit at 0.325, so MIN_SCORE 0.15
+# sits inside the measured gap again. Content words are never
+# in this list: "nearby", "parking" and "horses" stay, they
+# simply match nothing in the services list.
+STOPWORDS = {
+    "is", "are", "there", "do", "does", "you", "your", "how",
+    "much", "what", "when", "can", "the", "for", "my", "me",
+    "we", "our", "it", "to", "of", "on", "in", "and", "or", "if",
+}
+
+
 def tokenise(text: str) -> list[str]:
-    # Single-letter tokens ("a", "i") are dropped: they carry no
-    # service meaning, but they matched often enough to push
-    # unrelated questions over MIN_SCORE in the earlier cases.
-    return [token for token in TOKEN_RE.findall(text.lower()) if len(token) > 1]
+    return [
+        token
+        for token in TOKEN_RE.findall(text.lower())
+        if len(token) > 1 and token not in STOPWORDS
+    ]
 
 
 def is_vet_advice_query(query: str) -> bool:
