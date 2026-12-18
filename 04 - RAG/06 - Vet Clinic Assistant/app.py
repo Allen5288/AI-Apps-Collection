@@ -11,8 +11,13 @@ not a confirmed appointment. One booking per service + slot,
 and a repeated client_booking_id returns the original booking
 instead of a second one. GET /bookings lists the enquiries,
 optionally for one date, so the receptionist can work through
-them. Template answer only — no provider yet (day 5), so
-nothing here calls a live API or costs money.
+them. Day 5 wired in the provider: Azure OpenAI first, Groq
+fallback (providers.py), the same way the Dental Clinic
+Assistant does. When no provider is configured — or its call
+fails — /ask answers from the template composer instead, so a
+missing key can never take the clinic's after-hours phone
+offline. The response records which path wrote each answer
+(`provider`: azure | groq | template).
 
 Safety order inside /ask, before retrieval runs:
 1. Vet-advice questions are declined outright
@@ -29,11 +34,17 @@ applied before ranking (see retrieval.py): a cat owner is never
 shown a dog-only service, and a young pet is never shown the
 senior screen.
 
-GET /health reports the service count.
+GET /health reports the service count and the provider in use.
 
 Run:
     pip install -r requirements.txt
     uvicorn app:app --reload        # -> http://127.0.0.1:8000/docs
+
+Configure the provider (see providers.py for the full list):
+    export LLM_PROVIDER=azure
+    export AZURE_OPENAI_ENDPOINT=https://<resource>.openai.azure.com
+    export AZURE_OPENAI_DEPLOYMENT=gpt-4o
+    export AZURE_OPENAI_API_KEY=<your key>
 
 Try:
     curl -X POST http://127.0.0.1:8000/ask \
@@ -61,12 +72,19 @@ Try:
 from __future__ import annotations
 
 import json
+import os
+import sys
 from datetime import date, time
 
 from fastapi import FastAPI, HTTPException, Query, Response
 from pydantic import BaseModel, Field, field_validator
 
-from answer import compose_answer, compose_hours_answer, is_opening_hours_query
+from answer import (
+    compose_answer,
+    compose_hours_answer,
+    generate_answer,
+    is_opening_hours_query,
+)
 from bookings import (
     BOOKINGS_PATH,
     BookingStore,
@@ -74,6 +92,7 @@ from bookings import (
     is_valid_phone,
     validate_slot,
 )
+from providers import DEFAULT_PROVIDER, get_provider
 from retrieval import DATA_PATH, MIN_SCORE, Retriever, decline_reason
 
 app = FastAPI(title="Vet Clinic Assistant")
@@ -94,6 +113,16 @@ SERVICE_IDS = {item["id"]: item for item in RETRIEVER.items}
 # replace this with a store in a temp directory (see
 # tests/test_bookings.py).
 BOOKING_STORE = BookingStore(BOOKINGS_PATH)
+
+# The LLM provider for /ask, built once at import from the env
+# (see providers.get_provider). None when no provider is
+# configured — /ask then answers from the template composer.
+PROVIDER = get_provider()
+PROVIDER_NAME = (
+    os.environ.get("LLM_PROVIDER", DEFAULT_PROVIDER).lower()
+    if PROVIDER is not None
+    else "template"
+)
 
 
 class AskRequest(BaseModel):
@@ -132,11 +161,19 @@ class AskResponse(BaseModel):
     # declined before retrieval ran. A declined answer has no
     # citations and fallback=true.
     declined: bool = False
+    # Which path wrote the answer: "azure" | "groq" | "template".
+    # The eval records it, so a swap is judged on the numbers it
+    # actually produced — never on the provider it was meant to use.
+    provider: str = "template"
 
 
 @app.get("/health")
 def health() -> dict:
-    return {"status": "ok", "items": len(RETRIEVER.items)}
+    return {
+        "status": "ok",
+        "items": len(RETRIEVER.items),
+        "provider": PROVIDER_NAME,
+    }
 
 
 @app.post("/ask", response_model=AskResponse)
@@ -162,11 +199,31 @@ def ask(body: AskRequest) -> AskResponse:
         )
         if r["score"] >= MIN_SCORE
     ]
-    answered = compose_answer(body.question, results)
+    # Declines and opening hours returned above, before this
+    # point: the provider only ever sees a service question with
+    # retrieved services, and never a fallback question either.
+    # The species/age filters already pruned the candidates, so a
+    # dog-only service is never in a cat owner's prompt at all.
+    provider_name = "template"
+    if PROVIDER is not None and results:
+        try:
+            answered = generate_answer(body.question, results, PROVIDER)
+            provider_name = PROVIDER_NAME
+        except Exception as exc:
+            # The provider failed (rate limit, auth, timeout, filter)
+            # — answer from the template instead of failing the
+            # question. The error is logged server-side with no
+            # provider internals in the response.
+            print(f"[ask] provider failed ({exc}); "
+                  "falling back to template answer", file=sys.stderr)
+            answered = compose_answer(body.question, results)
+    else:
+        answered = compose_answer(body.question, results)
     return AskResponse(
         answer=answered["answer"],
         citations=answered["citations"],
         fallback=answered["fallback"],
+        provider=provider_name,
     )
 
 class BookingRequest(BaseModel):

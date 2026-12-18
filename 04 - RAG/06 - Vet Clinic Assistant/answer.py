@@ -22,15 +22,23 @@ here, from OPENING_HOURS below — the hours of the fictional
 the day-1 README planned. A real clinic would replace them with
 its own hours.
 
-Template answer only so far — no provider yet. Day 5 adds the
-provider path behind the same contract (same inputs, same
-outputs), with declines, opening hours and the fallback never
-reaching the provider.
+Day 5 wired in the provider path (``generate_answer``): same
+contract as the template — same inputs (question + retrieved
+services), same outputs (answer + citations + fallback) — with
+the prose written by the configured LLM provider (providers.py)
+instead of the template. The template stays as the offline
+answer and as the fallback when the provider is not configured
+or its call fails. Vet-advice declines and opening-hours
+answers never reach the provider: app.py returns them first,
+exactly as before, so a model can never reword a decline into
+advice about a particular animal.
 """
 
 from __future__ import annotations
 
 import re
+
+from providers import ChatMessage
 
 FALLBACK_TEXT = (
     "That's not a service we offer — we don't do that here. "
@@ -125,3 +133,100 @@ def compose_answer(question: str, results: list[dict]) -> dict:
         "needed, and is confirmed before treatment."
     )
     return {"answer": "\n".join(lines), "citations": citations, "fallback": False}
+
+
+SYSTEM_PROMPT = (
+    "You answer questions for a suburban vet clinic using only "
+    "the services given to you. Every fact in your answer — "
+    "service name, price, duration, species, age limits, "
+    "suitability — must come from those services. Name each "
+    "service by its name and its price exactly as given, and "
+    "always call the price an indicative starting price, never "
+    "a quoted fee: the final fee depends on the vet's "
+    "assessment, the animal's weight and sex (for surgery), and "
+    "any treatment actually needed, and is confirmed before "
+    "treatment. Do not add any other dollar figure or service. "
+    "Never diagnose, triage, give a dose, or say whether a "
+    "particular pet needs a service — that is for the vet in "
+    "person. Never offer a service for a species it does not "
+    "list, and never suggest a dog product for a cat. If a "
+    "service has age limits, state them. Keep the answer short: "
+    "one line per service, then name the closest match."
+)
+
+
+def _age_limits(item: dict) -> str:
+    min_age = item.get("min_age_weeks")
+    max_age = item.get("max_age_weeks")
+    if min_age is not None and max_age is not None:
+        return f"ages {min_age} to {max_age} weeks"
+    if min_age is not None:
+        return f"ages {min_age} weeks and over"
+    if max_age is not None:
+        return f"ages up to {max_age} weeks"
+    return "no age limit"
+
+
+def build_prompt(question: str, results: list[dict]) -> str:
+    """The user message for the provider: the question plus the
+    retrieved services, each with the facts the answer may use.
+    Citations are NOT the model's job — they stay deterministic
+    (see generate_answer): the model only writes the prose.
+    Species and age limits are in the prompt because they are
+    safety data: a service the filters excluded is never here,
+    and a service that is here must be described for the
+    species it actually suits."""
+    lines = [f"Question: {question}", "", "Services:"]
+    for i, result in enumerate(results, start=1):
+        item = result["item"]
+        lines.append(
+            f"[{i}] {item['name']} ({item['id']}) — "
+            f"{format_price(item['price_aud'])} indicative starting "
+            f"price | {item['category']} | "
+            f"{item['duration_minutes']} minutes | "
+            f"for {' and '.join(item['species'])}s | "
+            f"{_age_limits(item)}"
+        )
+        lines.append(f"    {item['description']}")
+        if item.get("suitability"):
+            lines.append(f"    {item['suitability']}")
+    return "\n".join(lines)
+
+
+def generate_answer(question: str, results: list[dict], provider) -> dict:
+    """Answer via the LLM provider — same inputs and same outputs
+    as compose_answer (answer + citations + fallback), same
+    contract. The provider writes the prose; the citations are
+    computed from the retriever's results, never from the model,
+    so a citation always names a service the retriever returned.
+    When nothing matched, no provider call is made — the fallback
+    is deterministic, never generated."""
+    if not results:
+        return compose_answer(question, results)
+
+    result = provider.generate(
+        [
+            ChatMessage(role="system", content=SYSTEM_PROMPT),
+            ChatMessage(role="user", content=build_prompt(question, results)),
+        ],
+        temperature=0.0,  # factual answers: no sampling variation
+        max_tokens=512,
+    )
+    citations = [
+        {
+            "n": i,
+            "id": item["item"]["id"],
+            "name": item["item"]["name"],
+            "score": item["score"],
+        }
+        for i, item in enumerate(results, start=1)
+    ]
+    return {
+        "answer": result.text.strip(),
+        "citations": citations,
+        "fallback": False,
+        "usage": {
+            "prompt_tokens": result.prompt_tokens,
+            "completion_tokens": result.completion_tokens,
+        },
+    }
