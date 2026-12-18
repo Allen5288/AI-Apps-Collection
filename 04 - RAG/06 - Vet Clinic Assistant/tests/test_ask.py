@@ -18,10 +18,10 @@ def ask(payload):
     return response.json()
 
 
-def test_health_reports_service_count():
+def test_health_reports_service_count_and_template_provider():
     response = client.get("/health")
     assert response.status_code == 200
-    assert response.json() == {"status": "ok", "items": 10}
+    assert response.json() == {"status": "ok", "items": 10, "provider": "template"}
 
 
 def test_puppy_vaccination_answer_is_grounded_with_citation():
