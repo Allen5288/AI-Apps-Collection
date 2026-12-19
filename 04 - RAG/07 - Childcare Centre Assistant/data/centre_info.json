@@ -1,0 +1,104 @@
+{
+  "centre": {"name": "Wattle Grove Early Learning", "note": "Fictional centre. Every fee, hour and policy below is sample data for this demo, not a real centre's published information.", "suburb": "Sample suburb, Sydney NSW"},
+  "topics": [
+    {
+      "id": "enrolment-waitlist",
+      "title": "Enrolment and waitlist",
+      "category": "enrolment",
+      "body": "Families join the waitlist with the child's date of birth, preferred start date and preferred days. When a place is offered, the centre emails an enrolment pack and asks for it back within five business days, together with the child's birth certificate, immunisation history statement and any court orders or medical management plans that apply. A place is confirmed only once the pack is returned and the bond in the pack is paid.",
+      "keywords": ["enrol", "enrolment", "waitlist", "waiting list", "place", "vacancy", "join", "sign up", "documents"],
+      "age_min_months": null,
+      "age_max_months": null
+    },
+    {
+      "id": "fees-and-ccs",
+      "title": "Fees and the Child Care Subsidy (general information)",
+      "category": "fees",
+      "body": "Sample daily fee before subsidy: $165 for the nursery and toddler rooms, $150 for preschool. Fees are charged for booked days, including public holidays that fall on a booked day, and are direct-debited fortnightly in arrears. Most families claim the Australian Government Child Care Subsidy (CCS), which is paid to the centre and reduces the gap fee. CCS depends on family income, activity hours and the child's immunisation status, and only Services Australia can work out a family's actual entitlement — this assistant can explain how CCS works in general but cannot calculate what a particular family will receive.",
+      "keywords": ["fee", "fees", "cost", "price", "ccs", "child care subsidy", "subsidy", "gap fee", "direct debit", "pay"],
+      "age_min_months": null,
+      "age_max_months": null
+    },
+    {
+      "id": "opening-hours",
+      "title": "Opening hours and closures",
+      "category": "hours",
+      "body": "Sample hours: Monday to Friday, 7:00 am to 6:00 pm, closed on NSW public holidays and for two weeks over Christmas and New Year (exact dates are emailed to enrolled families each October). Children must be signed in and out by an authorised adult each day, and late pick-up after 6:00 pm attracts the late fee stated in the enrolment pack.",
+      "keywords": ["hours", "open", "close", "opening", "pick up", "pickup", "drop off", "late", "public holiday", "christmas", "closed", "open", "close", "time"],
+      "age_min_months": null,
+      "age_max_months": null
+    },
+    {
+      "id": "nursery-room",
+      "title": "Nursery room (6 weeks to 2 years)",
+      "category": "rooms",
+      "body": "The nursery room cares for babies from 6 weeks to 2 years, with a maximum of 12 children a day in this sample centre. Educators follow each baby's home sleep and feeding routine, families supply expressed breast milk or formula in labelled bottles, and nappies and wipes are included in the fee. Daily sleep, feed and nappy notes go to families through the centre app.",
+      "keywords": ["nursery", "baby", "babies", "infant", "bottle", "formula", "breast milk", "nappies", "sleep routine"],
+      "age_min_months": 1,
+      "age_max_months": 24
+    },
+    {
+      "id": "toddler-room",
+      "title": "Toddler room (2 to 3 years)",
+      "category": "rooms",
+      "body": "The toddler room is for children aged 2 to 3 years, with a maximum of 15 children a day in this sample centre. The day mixes indoor and outdoor play, group story time and a rest after lunch. Educators support toilet learning when a child shows readiness, and families pack two spare changes of clothes while that is under way.",
+      "keywords": ["toddler", "toilet learning", "toilet training", "rest", "play", "two years old", "2 years old"],
+      "age_min_months": 24,
+      "age_max_months": 36
+    },
+    {
+      "id": "preschool-room",
+      "title": "Preschool room (3 to 5 years) and school readiness",
+      "category": "rooms",
+      "body": "The preschool room is for children aged 3 to 5 years, with a maximum of 20 children a day in this sample centre. A qualified early childhood teacher leads the program, which focuses on language, early numeracy, independence and social skills in the year before school. Families receive a transition-to-school statement in the final term before their child starts kindergarten.",
+      "keywords": ["preschool", "kindergarten", "school readiness", "school", "teacher", "transition", "four years old", "4 years old"],
+      "age_min_months": 36,
+      "age_max_months": 72
+    },
+    {
+      "id": "meals-and-allergies",
+      "title": "Meals, menus and allergies",
+      "category": "meals",
+      "body": "Sample inclusions: morning tea, a hot lunch cooked on site, and afternoon tea, with water available all day and milk at morning tea. The four-week rotating menu is posted at the entrance and in the app. For a child with a diagnosed allergy or intolerance, families provide a medical management plan from their doctor; the cook prepares a separate meal, educators check it against the plan before serving, and the centre is nut-aware, so families are asked not to pack nut products.",
+      "keywords": ["meals", "food", "menu", "lunch", "morning tea", "afternoon tea", "allergy", "allergies", "nut", "cook", "eat"],
+      "age_min_months": null,
+      "age_max_months": null
+    },
+    {
+      "id": "what-to-bring",
+      "title": "What to bring each day",
+      "category": "daily-life",
+      "body": "Pack a labelled bag with a change of clothes, a sun-safe hat, a water bottle and any comfort item your child sleeps with. Nursery families also pack labelled bottles of expressed breast milk or formula. Nappies, wipes, sunscreen and meals are included in the sample fee, so there is no need to pack them. Please label everything — unlabelled items end up in lost property at the front desk.",
+      "keywords": ["bring", "pack", "bag", "hat", "water bottle", "clothes", "label", "what do i need", "sunscreen"],
+      "age_min_months": null,
+      "age_max_months": null
+    },
+    {
+      "id": "tours",
+      "title": "Booking a tour",
+      "category": "tours",
+      "body": "Tours run on Tuesday and Thursday mornings at 10:00 am in this sample centre and take about 30 minutes. Families see each room, meet the director, and can ask about fees, waitlist timing and settling-in. Children are welcome. Tour places are limited, so the centre asks families to book ahead by phone or through the enquiry form rather than dropping in.",
+      "keywords": ["tour", "visit", "look around", "see the centre", "book a tour", "open day"],
+      "age_min_months": null,
+      "age_max_months": null
+    },
+    {
+      "id": "settling-in",
+      "title": "Settling in and orientation",
+      "category": "enrolment",
+      "body": "Before a child's first booked day, the centre offers two short orientation visits with a parent or carer present, then a gradual start — a short first day building to a full day over the first week or two, at the child's pace. Families share sleep, feeding and comfort routines at orientation so educators can keep them consistent.",
+      "keywords": ["settling", "orientation", "first day", "start", "transition", "separation", "gradual"],
+      "age_min_months": null,
+      "age_max_months": null
+    },
+    {
+      "id": "illness-exclusion",
+      "title": "When a child is unwell (general policy)",
+      "category": "health-policy",
+      "body": "Sample policy: children with a fever, vomiting, diarrhoea or a contagious illness stay home until they have been symptom-free for the period stated in the centre's illness policy, which follows NSW Health exclusion guidance. If a child becomes unwell at the centre, educators phone the family or emergency contact for pick-up. Educators can only give medication that a doctor has prescribed, with a signed medication form from the family. This is general policy information only — for advice about a particular child's health, families should talk to their doctor or pharmacist.",
+      "keywords": ["sick", "unwell", "illness", "fever", "vomiting", "exclusion", "stay home", "medication", "contagious"],
+      "age_min_months": null,
+      "age_max_months": null
+    }
+  ]
+}
