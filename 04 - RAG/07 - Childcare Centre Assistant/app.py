@@ -1,0 +1,156 @@
+"""Ask endpoint for the Childcare Centre Assistant.
+
+FastAPI server: POST /ask retrieves matching centre topics with
+the stdlib TF-IDF retriever (retrieval.py), answers from them
+(answer.py), and returns the answer with citations. GET /health
+reports the topic count and which path writes answers — today
+that is always the template composer; the provider swap is day 5,
+so there are no live calls and no keys to configure yet.
+
+Safety order inside /ask, before retrieval runs: questions about
+medication or health advice for a particular child, a personal
+Child Care Subsidy calculation, and anything about other children
+or families are declined outright (answer.check_decline) — the
+answer is the decline, with declined=true and no citations,
+however well the words match a topic. A high TF-IDF score must
+never turn general centre information into advice about one
+child or one family's entitlement. Only then does retrieval run,
+with the category and child-age filters applied before ranking,
+so a room outside the child's age band is never in the candidate
+set at all. When nothing clears MIN_SCORE the answer is the
+plain fallback, not a guess.
+
+Every response carries sample_data=true: the centre, its fees,
+hours and policies in data/centre_info.json are invented demo
+data, and composed answers repeat that label in the text.
+
+Run:
+    pip install -r requirements.txt
+    uvicorn app:app --reload
+    # -> http://127.0.0.1:8000/docs
+
+Try:
+    curl -X POST http://127.0.0.1:8000/ask \
+      -H "Content-Type: application/json" \
+      -d '{"question": "how do I join the waitlist for a place?"}'
+    curl -X POST http://127.0.0.1:8000/ask \
+      -H "Content-Type: application/json" \
+      -d '{"question": "which room would my child be in?",
+           "child_age_months": 48}'
+    curl -X POST http://127.0.0.1:8000/ask \
+      -H "Content-Type: application/json" \
+      -d '{"question": "how much CCS will I get?"}'
+    curl http://127.0.0.1:8000/health
+"""
+
+from __future__ import annotations
+
+from fastapi import FastAPI
+from pydantic import BaseModel, Field, field_validator
+
+from answer import check_decline, compose
+from retrieval import Retriever
+
+app = FastAPI(title="Childcare Centre Assistant")
+
+# Loaded once at import: the topic set is small and static, so
+# there is nothing to reload per request. A real centre editing
+# its published information would restart (or later, reload) the
+# process rather than have /ask read the file every time.
+RETRIEVER = Retriever()
+
+
+class AskRequest(BaseModel):
+    question: str = Field(min_length=3, max_length=500)
+    top_k: int = Field(default=3, ge=1, le=5)
+    category: str | None = Field(
+        default=None,
+        pattern=(
+            "^(enrolment|fees|hours|rooms|meals|daily-life|tours"
+            "|health-policy)$"
+        ),
+        description="only search topics in this category",
+    )
+    child_age_months: int | None = Field(
+        default=None,
+        ge=0,
+        le=120,
+        description=(
+            "child's age in months; rooms whose age band does not "
+            "contain it are excluded before ranking"
+        ),
+    )
+
+    @field_validator("question", mode="before")
+    @classmethod
+    def _strip_question(cls, value):
+        # "   " is not a question; stripping first lets
+        # min_length reject it instead of retrieval falling back
+        # on an empty query and looking like a content gap.
+        return value.strip() if isinstance(value, str) else value
+
+
+class Citation(BaseModel):
+    n: int
+    id: str
+    title: str
+    score: float
+
+
+class AskResponse(BaseModel):
+    answer: str
+    citations: list[Citation]
+    fallback: bool
+    # True only when the question was declined before retrieval
+    # ran. A declined answer has no citations.
+    declined: bool = False
+    # Which path wrote the answer. Always "template" until the
+    # day-5 provider swap; recorded now so the eval can judge a
+    # swap on the answers it actually produced.
+    provider: str = "template"
+    # The centre information behind every answer is invented
+    # demo data (see data/centre_info.json). Stated on every
+    # response, including declines and the fallback, so no
+    # client can present a fee or policy here as a real centre's.
+    sample_data: bool = True
+
+
+@app.get("/health")
+def health() -> dict:
+    return {
+        "status": "ok",
+        "topics": len(RETRIEVER.topics),
+        "provider": "template",
+        "sample_data": True,
+    }
+
+
+@app.post("/ask", response_model=AskResponse)
+def ask(body: AskRequest) -> AskResponse:
+    # Decline first: these questions never reach retrieval, so a
+    # strong keyword match cannot soften them into an answer.
+    decline = check_decline(body.question)
+    if decline is not None:
+        return AskResponse(
+            answer=decline, citations=[], fallback=False, declined=True
+        )
+    results = RETRIEVER.search(
+        body.question,
+        top_k=body.top_k,
+        category=body.category,
+        child_age_months=body.child_age_months,
+    )
+    answered = compose(results)
+    return AskResponse(
+        answer=answered.text,
+        citations=[
+            Citation(
+                n=i,
+                id=result.topic.id,
+                title=result.topic.title,
+                score=result.score,
+            )
+            for i, result in enumerate(results, start=1)
+        ],
+        fallback=answered.fallback,
+    )
