@@ -38,7 +38,7 @@ than fluency:
   or families are declined outright; there is no enrolment list in
   the searchable data to leak in the first place.
 
-## What is here (day 1 of 5)
+## What is here (day 2 of 5)
 
 - `data/centre_info.json` — 11 sample topics across enrolment,
   fees, hours, rooms (nursery / toddler / preschool, each with an
@@ -61,6 +61,42 @@ than fluency:
   filtering, the below-threshold unrelated question, and the
   decline/fallback behaviour, including that general CCS and
   illness-policy questions are *not* declined.
+- `app.py` (day 2) — FastAPI server. `POST /ask` takes a
+  `question` plus optional `child_age_months`, `category` and
+  `top_k`, and returns the answer with numbered citations
+  (topic id, title, score), `declined` / `fallback` flags,
+  `provider` (`"template"` until the day-5 swap) and
+  `sample_data: true` on every response, declines included, so
+  no client can present a fee or policy here as a real centre's.
+  The decline check runs before retrieval, exactly as in
+  `answer.py`; the age and category filters run before ranking.
+  Invalid input (blank or over-long question, age outside
+  0–120 months, unknown category, `top_k` outside 1–5) is a
+  422, not a fallback answer that looks like a content gap.
+  `GET /health` reports status, topic count, provider and the
+  sample-data label.
+- `tests/test_ask.py` (day 2) — the same safety cases through
+  the HTTP layer: declines carry no citations, the age filter
+  excludes the wrong rooms, general CCS is not declined, an
+  unrelated question falls back, and bad input is rejected.
+- `requirements.txt` (day 2) — FastAPI/uvicorn/httpx for the
+  server and test client only; retrieval stays stdlib.
+
+## Run it
+
+```bash
+pip install -r requirements.txt
+uvicorn app:app --reload
+# -> http://127.0.0.1:8000/docs
+```
+
+```bash
+curl -X POST http://127.0.0.1:8000/ask \
+  -H "Content-Type: application/json" \
+  -d '{"question": "which room would my child be in?",
+       "child_age_months": 48}'
+curl http://127.0.0.1:8000/health
+```
 
 ## Run the tests
 
@@ -68,17 +104,16 @@ than fluency:
 python3 -m pytest tests/ -q
 ```
 
-No dependencies beyond pytest for the tests; the retriever and
-composer are stdlib only. There is no server yet — that is day 2.
-
 ## Build plan (5 days)
 
-1. **Day 1 (this commit):** sample centre data, TF-IDF retriever
+1. **Day 1 (done):** sample centre data, TF-IDF retriever
    with age/category hard filters, decline-first template composer,
    tests.
-2. **Day 2:** `POST /ask` endpoint (FastAPI, matching the earlier
-   cases) returning the answer with citations, plus `/health`.
-   Declines and the fallback never reach any provider.
+2. **Day 2 (this commit):** `POST /ask` endpoint (FastAPI,
+   matching the earlier cases) returning the answer with
+   citations, plus `/health`. Declines and the fallback never
+   reach any provider — there is no provider yet, answers are
+   templates, and the response says so (`provider: "template"`).
 3. **Day 3:** tour and waitlist enquiry capture — family name,
    contact, child's date of birth, preferred days/start — with
    age-band and date checks, stored as enquiries for the office to
@@ -101,5 +136,7 @@ composer are stdlib only. There is no server yet — that is day 2.
   written for the purpose — a small, self-written set, so a good
   score shows the parts agree, not that real families phrase
   questions this way.
-- No server, no enquiry capture and no provider yet; answers are
-  templates over the retrieved topics.
+- No enquiry capture and no provider yet; answers are templates
+  over the retrieved topics, and `/ask` has no auth or rate
+  limiting — it is a local demo server, not something to expose
+  as-is.
