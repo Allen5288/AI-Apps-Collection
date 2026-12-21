@@ -38,7 +38,7 @@ than fluency:
   or families are declined outright; there is no enrolment list in
   the searchable data to leak in the first place.
 
-## What is here (day 2 of 5)
+## What is here (day 3 of 5)
 
 - `data/centre_info.json` — 11 sample topics across enrolment,
   fees, hours, rooms (nursery / toddler / preschool, each with an
@@ -81,6 +81,48 @@ than fluency:
   unrelated question falls back, and bad input is rejected.
 - `requirements.txt` (day 2) — FastAPI/uvicorn/httpx for the
   server and test client only; retrieval stays stdlib.
+- `enquiries.py` (day 3) — tour and waitlist enquiry rules,
+  framework-free and stdlib only. The room is worked out from
+  the child's date of birth at the preferred start date (not
+  the age today, which is the wrong number months ahead):
+  nursery from 6 weeks, toddler from 24 months, preschool
+  36–72 months, with the older room winning at an exact
+  boundary. Tours are Tuesday/Thursday mornings only, as the
+  sample tours topic says; waitlist preferred days and start
+  dates are weekdays only; past dates and implausibly far
+  dates (tour over three months, start over two years) are
+  rejected with the reason. Contact details are format-checked
+  (email required, Australian phone optional). The child's
+  name is never asked for.
+- `POST /enquiries` (day 3) — `kind` (`tour` or `waitlist`),
+  parent name, email, optional phone, child date of birth,
+  preferred days (waitlist) and preferred date (tour date or
+  start date). Returns 201 with status `received`, the room
+  the child maps to and an explicit next step: a tour request
+  is not a confirmed tour time and joining the waitlist is
+  not a confirmed place. A repeat enquiry from the same family
+  (same email and date of birth, same kind) returns the
+  original with 200 and `duplicate: true` — a waitlist is a
+  queue, so a second entry would jump it or split the office's
+  notes; changes go through the office, not a silent overwrite.
+  An `Idempotency-Key` header makes client retries safe the
+  same way, and reusing a key with a different payload is a
+  409. Enquiries the centre cannot take as submitted are a
+  422 with the reason.
+- `GET /enquiries` (day 3) — the staff list, optionally
+  `?kind=tour|waitlist`. Contact details are masked and dates
+  of birth are never returned (the list shows age in months at
+  the preferred date and the room instead): this demo has no
+  staff login, so the list must not read as a directory of
+  families. Storage is an in-memory store seam in
+  `enquiries.py` — process-local, lost on restart, nothing
+  personal written to disk. A real centre would swap in a
+  database with staff auth and a retention policy.
+- `tests/test_enquiries.py` (day 3) — room boundaries and the
+  age-at-start rule, day/date/contact validation, duplicate
+  and idempotency behaviour, and the HTTP status codes
+  (201/200/409/422) including the masked staff list. Dates are
+  built relative to today so the suite does not rot.
 
 ## Run it
 
@@ -96,6 +138,15 @@ curl -X POST http://127.0.0.1:8000/ask \
   -d '{"question": "which room would my child be in?",
        "child_age_months": 48}'
 curl http://127.0.0.1:8000/health
+curl -X POST http://127.0.0.1:8000/enquiries \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: sample-1" \
+  -d '{"kind": "waitlist", "parent_name": "Sample Parent",
+       "email": "parent@example.com",
+       "child_dob": "2024-06-01",
+       "preferred_days": ["monday", "wednesday"],
+       "preferred_date": "2027-02-01"}'
+curl "http://127.0.0.1:8000/enquiries?kind=waitlist"
 ```
 
 ## Run the tests
@@ -109,15 +160,15 @@ python3 -m pytest tests/ -q
 1. **Day 1 (done):** sample centre data, TF-IDF retriever
    with age/category hard filters, decline-first template composer,
    tests.
-2. **Day 2 (this commit):** `POST /ask` endpoint (FastAPI,
+2. **Day 2 (done):** `POST /ask` endpoint (FastAPI,
    matching the earlier cases) returning the answer with
    citations, plus `/health`. Declines and the fallback never
    reach any provider — there is no provider yet, answers are
    templates, and the response says so (`provider: "template"`).
-3. **Day 3:** tour and waitlist enquiry capture — family name,
-   contact, child's date of birth, preferred days/start — with
-   age-band and date checks, stored as enquiries for the office to
-   confirm, not confirmed places.
+3. **Day 3 (this commit):** tour and waitlist enquiry capture —
+   family name, contact, child's date of birth, preferred
+   days/start — with age-band and date checks, stored as
+   enquiries for the office to confirm, not confirmed places.
 4. **Day 4:** golden-set evaluation — answerable, unanswerable,
    declined and age-excluded questions, Recall@5 with the
    `MIN_SCORE` gap measured, as in the Dental and Vet cases.
@@ -136,7 +187,14 @@ python3 -m pytest tests/ -q
   written for the purpose — a small, self-written set, so a good
   score shows the parts agree, not that real families phrase
   questions this way.
-- No enquiry capture and no provider yet; answers are templates
-  over the retrieved topics, and `/ask` has no auth or rate
+- No provider yet; answers are templates over the retrieved
+  topics, and neither `/ask` nor `/enquiries` has auth or rate
   limiting — it is a local demo server, not something to expose
-  as-is.
+  as-is. Enquiries live only in process memory and are lost on
+  restart; the masked staff list is a demo safeguard, not a
+  substitute for staff login, and no email is actually sent —
+  "the office will email" is the workflow the response
+  describes, not something this server does. Duplicate
+  detection keys on email plus date of birth, so a family that
+  changes email can still create a second entry for the office
+  to merge.
