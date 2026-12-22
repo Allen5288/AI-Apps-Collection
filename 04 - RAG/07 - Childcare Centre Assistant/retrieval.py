@@ -9,7 +9,15 @@ age is eligibility data here, not a ranking hint.
 Stopwords are dropped in tokenise(): without that, an unrelated
 question ("is there parking nearby") scores on function words alone
 and can clear MIN_SCORE, which is exactly the failure the Vet Clinic
-Assistant eval gate caught on day 4 of that case.
+Assistant eval gate caught on day 4 of that case. The day-4 golden
+set here (eval/) caught the same shape twice more: "do you offer
+weekend care on saturdays" answered from the fees topic on the word
+"care" alone, and "what documents do I need to enrol" missed the
+enrolment topic because "need" matched what-to-bring. Words every
+family question carries (child, centre, care) and question filler
+(have, much, need, which, would) are stopwords now, and the curated
+parent-worded keywords are weighted like the title. MIN_SCORE did
+not move; eval/score_recall.py prints the gap it must sit inside.
 """
 
 from __future__ import annotations
@@ -28,6 +36,10 @@ STOPWORDS = {
     "for", "from", "how", "i", "in", "is", "it", "me", "my", "of",
     "on", "or", "the", "there", "to", "what", "when", "where",
     "will", "with", "you", "your",
+    # Question filler and words every childcare question carries;
+    # they match topics by accident, not by meaning (see docstring).
+    "care", "centre", "child", "children", "get", "happens", "have",
+    "much", "need", "offer", "up", "which", "would",
 }
 
 _TOKEN_RE = re.compile(r"[a-z0-9]+")
@@ -62,7 +74,11 @@ class Topic:
     def chunk(self) -> str:
         # Title and keywords are repeated so a parent's own words
         # ("waitlist", "tour") outweigh incidental body matches.
-        return " ".join([self.title, self.title, *self.keywords, self.body])
+        # Keywords twice, like the title: they are curated synonyms
+        # for how families ask, not body prose (day-4 eval).
+        return " ".join(
+            [self.title, self.title, *self.keywords, *self.keywords, self.body]
+        )
 
 
 @dataclass(frozen=True)
@@ -120,10 +136,13 @@ class Retriever:
         top_k: int = 3,
         category: str | None = None,
         child_age_months: int | None = None,
+        min_score: float = MIN_SCORE,
     ) -> list[Result]:
         """Rank topics for a question. Filters run before ranking;
-        results below MIN_SCORE are dropped so the caller can fall
-        back honestly instead of answering from a weak match."""
+        results below min_score are dropped so the caller can fall
+        back honestly instead of answering from a weak match. The
+        eval scorer passes min_score=0 to measure raw scores on
+        both sides of MIN_SCORE; production callers never do."""
         query_counts = Counter(tokenise(query))
         if not query_counts:
             return []
@@ -144,7 +163,7 @@ class Retriever:
                 for term, q_count in query_counts.items()
             )
             score = dot / (query_norm * norm)
-            if score >= MIN_SCORE:
+            if score >= min_score:
                 results.append(Result(topic=topic, score=round(score, 4)))
 
         results.sort(key=lambda r: (-r.score, r.topic.id))

@@ -38,7 +38,7 @@ than fluency:
   or families are declined outright; there is no enrolment list in
   the searchable data to leak in the first place.
 
-## What is here (day 3 of 5)
+## What is here (day 4 of 5)
 
 - `data/centre_info.json` — 11 sample topics across enrolment,
   fees, hours, rooms (nursery / toddler / preschool, each with an
@@ -123,6 +123,42 @@ than fluency:
   and idempotency behaviour, and the HTTP status codes
   (201/200/409/422) including the masked staff list. Dates are
   built relative to today so the suite does not rot.
+- `eval/golden.jsonl` (day 4) — 32 questions in four kinds:
+  18 answerable (every topic, room questions with a stated
+  child age), 6 unanswerable (swimming pool, parking, weekend
+  care, piano lessons, a bus service, staff ratios — none in
+  the centre information), 4 declined (medication dose,
+  assessing a rash, a personal CCS amount, other children)
+  and 4 age-excluded (room wording for a child outside that
+  room's band, both directions). Each row carries an
+  `acceptable_answer` / `must_not` rubric for day 5.
+- `eval/score_recall.py` (day 4) — stdlib scorer: Recall@5
+  with the `MIN_SCORE` threshold applied (a hit under it is a
+  fallback for the family, not a hit), answerable questions
+  must not be declined, unanswerable top scores must stay
+  under `MIN_SCORE`, declined answers carry no citations, and
+  age-excluded rooms never appear. It prints the measured
+  gap `MIN_SCORE` must sit inside and exits non-zero on any
+  failure. Current result: Recall@5 18/18, first relevant at
+  rank 1 for all 18, unanswerable 6/6, declined 4/4,
+  excluded 4/4, gap 0.091 (highest unanswerable) < 0.15
+  (`MIN_SCORE`) <= 0.219 (lowest relevant).
+- The golden set caught two retriever failures before it
+  passed, fixed in `retrieval.py` without moving `MIN_SCORE`:
+  "do you offer weekend care on saturdays" answered from the
+  fees topic at 0.310 on the word "care" alone, and "what
+  documents do I need to enrol" ranked what-to-bring (0.132)
+  over enrolment (0.123) on the word "need". Words every
+  family question carries (child, centre, care) and question
+  filler (have, much, need, which, would) are stopwords now,
+  and the curated parent-worded keywords are weighted like
+  the title. `search()` also takes a `min_score` argument so
+  the scorer can measure raw scores under the threshold;
+  production callers use the default.
+- `tests/test_eval.py` (day 4) — pins the gate verdict, the
+  gap, malformed-golden rejection and the weekend-care
+  regression, so a data or retriever change that breaks the
+  golden set fails the suite.
 
 ## Run it
 
@@ -153,6 +189,7 @@ curl "http://127.0.0.1:8000/enquiries?kind=waitlist"
 
 ```bash
 python3 -m pytest tests/ -q
+python3 eval/score_recall.py
 ```
 
 ## Build plan (5 days)
@@ -165,13 +202,16 @@ python3 -m pytest tests/ -q
    citations, plus `/health`. Declines and the fallback never
    reach any provider — there is no provider yet, answers are
    templates, and the response says so (`provider: "template"`).
-3. **Day 3 (this commit):** tour and waitlist enquiry capture —
+3. **Day 3 (done):** tour and waitlist enquiry capture —
    family name, contact, child's date of birth, preferred
    days/start — with age-band and date checks, stored as
    enquiries for the office to confirm, not confirmed places.
-4. **Day 4:** golden-set evaluation — answerable, unanswerable,
-   declined and age-excluded questions, Recall@5 with the
-   `MIN_SCORE` gap measured, as in the Dental and Vet cases.
+4. **Day 4 (this commit):** golden-set evaluation — answerable,
+   unanswerable, declined and age-excluded questions, Recall@5
+   with the `MIN_SCORE` gap measured, as in the Dental and Vet
+   cases. The set caught two stopword failures (weekend care,
+   enrolment documents); both fixed in the retriever, threshold
+   unmoved.
 5. **Day 5:** provider swap (Azure OpenAI first, Groq fallback,
    stdlib transport, template fallback) and a cost model per 100
    questions. Case finished when that lands green.
@@ -183,10 +223,15 @@ python3 -m pytest tests/ -q
   CCS and illness content is general information, not advice.
 - Retrieval is keyword TF-IDF: it handles parent phrasings that
   share words with the topics and falls back on the rest. The
-  day-4 golden set will measure how often that happens on questions
-  written for the purpose — a small, self-written set, so a good
-  score shows the parts agree, not that real families phrase
-  questions this way.
+  day-4 golden set measures that on 32 questions written for the
+  purpose — a small, self-written set, so Recall@5 of 18/18 shows
+  the parts agree, not that real families phrase questions this
+  way. Lexical collisions still clear the threshold: "can you
+  pick my child up from home" matches the illness topic at 0.177
+  (pick-up and home, from the sick-child policy) and would answer
+  from it instead of falling back. That is the known cost of
+  keyword retrieval here, recorded rather than tuned away one
+  question at a time.
 - No provider yet; answers are templates over the retrieved
   topics, and neither `/ask` nor `/enquiries` has auth or rate
   limiting — it is a local demo server, not something to expose
