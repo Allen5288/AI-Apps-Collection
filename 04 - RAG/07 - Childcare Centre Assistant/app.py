@@ -3,9 +3,11 @@
 FastAPI server: POST /ask retrieves matching centre topics with
 the stdlib TF-IDF retriever (retrieval.py), answers from them
 (answer.py), and returns the answer with citations. GET /health
-reports the topic count and which path writes answers — today
-that is always the template composer; the provider swap is day 5,
-so there are no live calls and no keys to configure yet.
+reports the topic count and which path writes answers. Day 5
+adds the provider swap (providers.py): Azure OpenAI first, Groq
+second, template last — and template only unless LLM_PROVIDER
+and its keys are set in the environment, so the demo and the
+tests make no live calls.
 
 Safety order inside /ask, before retrieval runs: questions about
 medication or health advice for a particular child, a personal
@@ -63,7 +65,8 @@ from datetime import date
 from fastapi import FastAPI, Header, HTTPException, Response
 from pydantic import BaseModel, Field, field_validator
 
-from answer import check_decline, compose
+from answer import build_prompt, check_decline, compose
+from providers import generate_answer, provider_name
 from enquiries import (
     EnquiryConflict,
     EnquiryError,
@@ -125,9 +128,9 @@ class AskResponse(BaseModel):
     # True only when the question was declined before retrieval
     # ran. A declined answer has no citations.
     declined: bool = False
-    # Which path wrote the answer. Always "template" until the
-    # day-5 provider swap; recorded now so the eval can judge a
-    # swap on the answers it actually produced.
+    # Which path wrote the answer: "azure", "groq" or
+    # "template" (the default, and the fallback whenever a
+    # provider is unconfigured or fails).
     provider: str = "template"
     # The centre information behind every answer is invented
     # demo data (see data/centre_info.json). Stated on every
@@ -141,7 +144,7 @@ def health() -> dict:
     return {
         "status": "ok",
         "topics": len(RETRIEVER.topics),
-        "provider": "template",
+        "provider": provider_name(),
         "sample_data": True,
     }
 
@@ -162,8 +165,19 @@ def ask(body: AskRequest) -> AskResponse:
         child_age_months=body.child_age_months,
     )
     answered = compose(results)
+    # Provider swap (day 5): only a grounded answer is offered
+    # to a configured provider, to reword. Declines returned
+    # above and the no-match fallback here never reach one, and
+    # any provider failure returns the template text labelled
+    # "template" (providers.generate_answer).
+    if answered.fallback:
+        text, provider = answered.text, "template"
+    else:
+        generated = generate_answer(
+            build_prompt(body.question, results), answered.text)
+        text, provider = generated.text, generated.provider
     return AskResponse(
-        answer=answered.text,
+        answer=text,
         citations=[
             Citation(
                 n=i,
@@ -174,6 +188,7 @@ def ask(body: AskRequest) -> AskResponse:
             for i, result in enumerate(results, start=1)
         ],
         fallback=answered.fallback,
+        provider=provider,
     )
 
 
