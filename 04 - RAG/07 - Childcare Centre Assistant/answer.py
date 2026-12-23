@@ -1,4 +1,8 @@
-"""Template answer composer for the Childcare Centre Assistant.
+"""Answer composer for the Childcare Centre Assistant.
+
+Day 5 adds the prompt for the optional provider swap
+(providers.py): the same retrieved topics, the same safety
+order, a hosted model only rewords what retrieval grounded.
 
 Builds the answer from the retriever's results (see retrieval.py).
 Everything in the answer comes from the matched topics — nothing is
@@ -127,3 +131,38 @@ def answer_question(
     return compose(
         retriever.search(question, child_age_months=child_age_months)
     )
+
+
+# Day 5: prompt for the optional provider swap. The model gets
+# only the retrieved topics and must answer from them alone; the
+# decline and fallback paths never build this prompt at all.
+SYSTEM_PROMPT = (
+    "You answer family questions for a childcare centre using "
+    "only the centre information provided. If it does not cover "
+    "the question, say so plainly and suggest the centre office. "
+    "Never invent a fee, hour, room or policy, never calculate a "
+    "family's Child Care Subsidy entitlement, never give medical "
+    "advice about a child, and never mention other children or "
+    "families. The information is sample data for a demo; keep "
+    "that label in the answer."
+)
+
+
+def build_prompt(question: str, results: list[Result]) -> list[dict]:
+    """Chat messages grounded in the retrieved topics only."""
+    context = "\n\n".join(
+        f"[{i}] {result.topic.title}: {result.topic.body}"
+        for i, result in enumerate(results, start=1)
+    )
+    return [
+        {"role": "system", "content": SYSTEM_PROMPT},
+        {
+            "role": "user",
+            "content": (
+                f"Centre information:\n{context}\n\n"
+                f"Question: {question}\n\n"
+                "Answer from the centre information only, in a "
+                "short paragraph, and note it is sample data."
+            ),
+        },
+    ]
