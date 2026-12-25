@@ -48,7 +48,7 @@ three failure modes matter more than fluency:
   first place, and questions about other customers' vehicles are
   declined too.
 
-## What is here (day 1 of 5)
+## What is here (day 2 of 5)
 
 - `data/services.json` — 12 sample services across servicing
   (logbook for petrol/diesel/hybrid, a separate electric vehicle
@@ -84,23 +84,44 @@ three failure modes matter more than fluency:
   filtering, the below-threshold unrelated question, and the
   decline/fallback behaviour, including that general price,
   pink-slip and DPF questions are *not* declined.
-- `requirements.txt` — FastAPI/uvicorn/httpx for the day-2 server
-  and test client; retrieval and the composer stay stdlib, so
-  day 1 runs with no install beyond pytest.
+- `app.py` — FastAPI server (day 2): `POST /ask` and `GET /health`,
+  matching the earlier cases. `/ask` takes the question plus
+  optional `top_k`, `category` and `vehicle_type` (petrol, diesel,
+  hybrid, electric — an explicit field, never guessed from free
+  text; an unknown value is a 422, not silently ignored). The
+  safety order runs inside the endpoint: declines first
+  (`declined: true`, no citations), then retrieval with the
+  category and vehicle-type filters applied before ranking, then
+  the plain fallback. Answers are templates at this point and the
+  response says so (`provider: "template"`), with
+  `sample_data: true` on every response, declines and fallback
+  included.
+- `tests/test_app.py` — endpoint tests: health shape, cited
+  answers, vehicle-type exclusion over HTTP in both directions,
+  category filtering, declines with no citations, the fallback,
+  and 422s for a blank question, unknown vehicle type or
+  category, and out-of-range `top_k`.
+- `requirements.txt` — FastAPI/uvicorn/httpx for the server and
+  test client; retrieval and the composer stay stdlib.
 
 ## Run it
 
-Day 1 is a library, not a server yet:
-
 ```bash
-python3 - <<'PY'
-from answer import answer_question
+pip install -r requirements.txt
+uvicorn app:app --reload
+# -> http://127.0.0.1:8000/docs
 
-print(answer_question("how much is a logbook service").text)
-print(answer_question(
-    "battery health check", vehicle_type="electric").text)
-print(answer_question("can you delete the dpf").text)  # declined
-PY
+curl -X POST http://127.0.0.1:8000/ask \
+  -H "Content-Type: application/json" \
+  -d '{"question": "how much is a logbook service?"}'
+curl -X POST http://127.0.0.1:8000/ask \
+  -H "Content-Type: application/json" \
+  -d '{"question": "battery health check for my EV",
+       "vehicle_type": "electric"}'
+curl -X POST http://127.0.0.1:8000/ask \
+  -H "Content-Type: application/json" \
+  -d '{"question": "can you delete the dpf?"}'  # declined
+curl http://127.0.0.1:8000/health
 ```
 
 ## Run the tests
@@ -114,12 +135,14 @@ python3 -m pytest tests/ -q
 1. **Day 1 (done):** sample service data, TF-IDF retriever with
    vehicle-type/category hard filters, decline-first template
    composer, tests.
-2. **Day 2:** `POST /ask` endpoint (FastAPI, matching the earlier
-   cases) returning the answer with citations, plus `/health`.
-   Declines and the fallback never reach any provider — answers
-   are templates at that point, and the response will say so
+2. **Day 2 (done):** `POST /ask` endpoint (FastAPI, matching the
+   earlier cases) returning the answer with citations, plus
+   `/health`. Declines run before retrieval inside the endpoint
+   and, with the fallback, will never reach any provider —
+   answers are templates at this point, and the response says so
    (`provider: "template"`), with `sample_data: true` on every
-   response.
+   response. `vehicle_type` and `category` are explicit,
+   validated fields.
 3. **Day 3:** booking capture — customer name, contact, vehicle
    type and rego, chosen service, preferred drop-off day — with
    vehicle-type/service eligibility and date checks, stored as
@@ -145,8 +168,10 @@ python3 -m pytest tests/ -q
   is no golden set yet (day 4), so day-1 test questions are
   written for the purpose and show the parts agree, not that
   real customers phrase questions this way. Vehicle type only
-  filters when the caller states it; day 2's endpoint will need
-  to ask for it rather than guess it from free text.
+  filters when the caller states it in the `vehicle_type` field;
+  the endpoint does not guess it from free text, so a client that
+  never asks can still be shown a service for the wrong vehicle
+  type.
 - The decline patterns are narrow and explicit by design, so a
   paraphrase that avoids the listed phrases can still reach
   retrieval — where it can only be answered from published
