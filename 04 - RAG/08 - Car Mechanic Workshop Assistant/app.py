@@ -1,4 +1,4 @@
-"""Ask endpoint for the Car Mechanic Workshop Assistant.
+"""Ask and booking endpoints for the Car Mechanic Workshop Assistant.
 
 FastAPI server: POST /ask retrieves matching services with the
 stdlib TF-IDF retriever (retrieval.py), answers from them
@@ -46,14 +46,35 @@ Try:
       -H "Content-Type: application/json" \
       -d '{"question": "can you delete the dpf?"}'
     curl http://127.0.0.1:8000/health
+    curl -X POST http://127.0.0.1:8000/bookings \
+      -H "Content-Type: application/json" \
+      -d '{"customer_name": "Sam Example",
+           "email": "sam@example.com",
+           "vehicle_type": "petrol", "rego": "ABC123",
+           "service_id": "logbook-service",
+           "drop_off_date": "2027-01-04"}'
+    curl http://127.0.0.1:8000/bookings
+
+Day 3 adds POST /bookings (booking-request capture, rules in
+bookings.py) and GET /bookings (the workshop list, masked). A
+request is received, not confirmed: no response from this
+server promises a slot, a finish time or a firm price.
 """
 
 from __future__ import annotations
 
-from fastapi import FastAPI
+from datetime import date
+
+from fastapi import FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field, field_validator
 
 from answer import check_decline, compose
+from bookings import (
+    BookingConflict,
+    BookingError,
+    BookingStore,
+    validate_booking,
+)
 from retrieval import Retriever
 
 app = FastAPI(title="Car Mechanic Workshop Assistant")
@@ -158,3 +179,83 @@ def ask(body: AskRequest) -> AskResponse:
         ],
         fallback=answered.fallback,
     )
+
+
+# --- Day 3: booking-request capture ---------------------------
+# The rules live in bookings.py (framework-free, stdlib only);
+# this layer only translates: 200 with duplicate=true for a
+# retry or a repeat request for the same vehicle, service and
+# day, 409 for an Idempotency-Key reused with a different
+# payload, 422 for a request the workshop cannot take (service
+# that does not suit the vehicle type, Sunday drop-off,
+# courtesy car on a Saturday, no contact, ...). A request is
+# "received", never a confirmed booking, and the response
+# says so with the sample from price attached.
+
+BOOKINGS = BookingStore()
+
+
+class BookingRequest(BaseModel):
+    customer_name: str = Field(min_length=2, max_length=80)
+    # At least one of email/phone is required; bookings.py
+    # enforces that with a plain-words reason.
+    email: str | None = None
+    phone: str | None = None
+    vehicle_type: str = Field(
+        pattern="^(petrol|diesel|hybrid|electric)$",
+        description=(
+            "the customer's vehicle type; the chosen service "
+            "must apply to it"
+        ),
+    )
+    rego: str = Field(min_length=2, max_length=12)
+    service_id: str = Field(min_length=1, max_length=80)
+    drop_off_date: date
+    courtesy_car: bool = False
+    notes: str | None = Field(default=None, max_length=500)
+
+
+@app.post("/bookings")
+def create_booking(
+    body: BookingRequest,
+    idempotency_key: str | None = Header(
+        default=None, alias="Idempotency-Key"
+    ),
+) -> dict:
+    try:
+        fields = validate_booking(
+            services=RETRIEVER.services,
+            customer_name=body.customer_name,
+            email=body.email,
+            phone=body.phone,
+            vehicle_type=body.vehicle_type,
+            rego=body.rego,
+            service_id=body.service_id,
+            drop_off_date=body.drop_off_date,
+            courtesy_car=body.courtesy_car,
+            notes=body.notes,
+            today=date.today(),
+        )
+        booking, duplicate = BOOKINGS.add(
+            fields, idempotency_key=idempotency_key
+        )
+    except BookingConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    except BookingError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    # A retry or a repeat request returns the original record
+    # with duplicate=true rather than an error: the customer
+    # already has a request in, and that is the answer.
+    return booking.public(duplicate=duplicate)
+
+
+@app.get("/bookings")
+def list_bookings(service_id: str | None = None) -> dict:
+    """The workshop list, masked (see bookings.Booking.staff):
+    this demo has no staff login, so the list must not be a
+    directory of customers or vehicles."""
+    items = BOOKINGS.list(service_id=service_id)
+    return {
+        "bookings": [b.staff() for b in items],
+        "sample_data": True,
+    }

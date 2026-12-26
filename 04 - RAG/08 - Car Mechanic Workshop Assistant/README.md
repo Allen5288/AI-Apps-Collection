@@ -48,7 +48,7 @@ three failure modes matter more than fluency:
   first place, and questions about other customers' vehicles are
   declined too.
 
-## What is here (day 2 of 5)
+## What is here (day 3 of 5)
 
 - `data/services.json` — 12 sample services across servicing
   (logbook for petrol/diesel/hybrid, a separate electric vehicle
@@ -101,6 +101,32 @@ three failure modes matter more than fluency:
   category filtering, declines with no citations, the fallback,
   and 422s for a blank question, unknown vehicle type or
   category, and out-of-range `top_k`.
+- `bookings.py` — booking-request capture (day 3), stdlib only
+  and framework-free. A request carries customer name, contact
+  (email or phone, at least one), vehicle type, registration
+  plate (normalised, so formatting cannot split one vehicle
+  into two records), the chosen service and a preferred
+  drop-off day. The service must apply to the stated vehicle
+  type — checked against the same service records retrieval
+  uses, so an electric vehicle cannot be booked for a logbook
+  oil change — the booking-information entry is not bookable,
+  drop-offs follow the sample hours (Monday to Saturday, closed
+  Sundays; a courtesy car is weekday-only), and dates must be
+  within three months. A request is stored as `received`,
+  never a confirmed booking, with the sample from price and
+  duration attached. Retries with an `Idempotency-Key` and
+  repeat requests for the same vehicle, service and day return
+  the original marked `duplicate`; the same key with a
+  different payload is a conflict. The plate is the customer's
+  own, for their own booking — no plate history or
+  other-customer data is looked up, and the workshop list
+  masks contact and plate.
+- `tests/test_bookings.py` — rule tests with an injected
+  `today` (eligibility in both directions, Sunday/Saturday and
+  courtesy-car rules, date bounds, contact and plate checks,
+  duplicate and idempotency behaviour, masking) plus endpoint
+  tests for `POST /bookings` and the masked `GET /bookings`
+  list.
 - `requirements.txt` — FastAPI/uvicorn/httpx for the server and
   test client; retrieval and the composer stay stdlib.
 
@@ -122,6 +148,14 @@ curl -X POST http://127.0.0.1:8000/ask \
   -H "Content-Type: application/json" \
   -d '{"question": "can you delete the dpf?"}'  # declined
 curl http://127.0.0.1:8000/health
+curl -X POST http://127.0.0.1:8000/bookings \
+  -H "Content-Type: application/json" \
+  -d '{"customer_name": "Sam Example",
+       "email": "sam@example.com",
+       "vehicle_type": "petrol", "rego": "ABC123",
+       "service_id": "logbook-service",
+       "drop_off_date": "2027-01-04"}'
+curl http://127.0.0.1:8000/bookings
 ```
 
 ## Run the tests
@@ -143,11 +177,12 @@ python3 -m pytest tests/ -q
    (`provider: "template"`), with `sample_data: true` on every
    response. `vehicle_type` and `category` are explicit,
    validated fields.
-3. **Day 3:** booking capture — customer name, contact, vehicle
-   type and rego, chosen service, preferred drop-off day — with
-   vehicle-type/service eligibility and date checks, stored as
-   booking requests for the workshop to confirm, not confirmed
-   bookings. No number-plate history or other-customer data.
+3. **Day 3 (done):** booking capture — customer name, contact,
+   vehicle type and rego, chosen service, preferred drop-off
+   day — with vehicle-type/service eligibility and date checks,
+   stored as booking requests for the workshop to confirm, not
+   confirmed bookings. No number-plate history or
+   other-customer data.
 4. **Day 4:** golden-set evaluation — answerable, unanswerable,
    declined and vehicle-excluded questions, Recall@5 with the
    `MIN_SCORE` gap measured, as in the Dental, Vet and Childcare
@@ -172,6 +207,12 @@ python3 -m pytest tests/ -q
   the endpoint does not guess it from free text, so a client that
   never asks can still be shown a service for the wrong vehicle
   type.
+- Booking requests are held in memory only and lost on restart,
+  and `GET /bookings` has no staff login in this demo, so the
+  list masks email, phone and plate. NSW public holidays are
+  closed in the sample hours but no holiday calendar is in the
+  data, so a holiday drop-off request is caught when the
+  workshop confirms, not at capture.
 - The decline patterns are narrow and explicit by design, so a
   paraphrase that avoids the listed phrases can still reach
   retrieval — where it can only be answered from published
