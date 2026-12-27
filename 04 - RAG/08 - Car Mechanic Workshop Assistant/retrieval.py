@@ -41,6 +41,10 @@ STOPWORDS = {
     # they match services by accident, not by meaning.
     "car", "vehicle", "workshop", "mechanic", "get", "have", "much",
     "need", "offer", "up", "which", "would",
+    # Generic verbs every repair question carries: the day-4
+    # golden set caught "do you repair windscreens" scoring
+    # 0.225 on repair alone (puncture repair, repairs quoted).
+    "repair", "repairs",
 }
 
 _TOKEN_RE = re.compile(r"[a-z0-9]+")
