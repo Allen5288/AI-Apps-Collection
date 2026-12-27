@@ -48,7 +48,7 @@ three failure modes matter more than fluency:
   first place, and questions about other customers' vehicles are
   declined too.
 
-## What is here (day 3 of 5)
+## What is here (day 4 of 5)
 
 - `data/services.json` — 12 sample services across servicing
   (logbook for petrol/diesel/hybrid, a separate electric vehicle
@@ -127,8 +127,31 @@ three failure modes matter more than fluency:
   duplicate and idempotency behaviour, masking) plus endpoint
   tests for `POST /bookings` and the masked `GET /bookings`
   list.
+- `eval/golden.jsonl` + `eval/score_recall.py` — golden-set
+  evaluation (day 4), stdlib only. 34 questions in four kinds:
+  18 answerable (every service covered, Recall@5 with the
+  relevant service at or above `MIN_SCORE` and not declined),
+  6 unanswerable (top raw score must stay below `MIN_SCORE`, so
+  `/ask` falls back), 6 declined (one per decline category,
+  declined before retrieval with no citations) and 4
+  vehicle-excluded (no logbook oil change for an electric
+  vehicle, no EV service or DPF clean for a petrol car). Each
+  row also carries an `acceptable_answer` / `must_not` rubric
+  for day 5. Measured on this data: Recall@5 18/18, first
+  relevant at rank 1 for all 18, and the `MIN_SCORE` gap is
+  highest unanswerable 0.045 < 0.15 <= lowest relevant 0.166
+  ("what does a rego check cover"). The set caught one real
+  failure before it passed: "do you repair windscreens" scored
+  0.225 on the generic word repair (puncture repair, repairs
+  quoted), over `MIN_SCORE`, so repair/repairs are stopwords
+  now — the same failure shape as care in the Childcare case.
+- `tests/test_eval.py` — pins the scorer's verdict (counts,
+  Recall@5, every gate, `MIN_SCORE` inside the measured gap,
+  the windscreen-repair regression) so a retriever, data or
+  decline-pattern change that breaks the set fails the suite.
 - `requirements.txt` — FastAPI/uvicorn/httpx for the server and
-  test client; retrieval and the composer stay stdlib.
+  test client; retrieval, the composer and the scorer stay
+  stdlib.
 
 ## Run it
 
@@ -162,6 +185,7 @@ curl http://127.0.0.1:8000/bookings
 
 ```bash
 python3 -m pytest tests/ -q
+python3 eval/score_recall.py   # Recall@5 + decline/exclusion gates
 ```
 
 ## Build plan (5 days)
@@ -183,10 +207,13 @@ python3 -m pytest tests/ -q
    stored as booking requests for the workshop to confirm, not
    confirmed bookings. No number-plate history or
    other-customer data.
-4. **Day 4:** golden-set evaluation — answerable, unanswerable,
-   declined and vehicle-excluded questions, Recall@5 with the
-   `MIN_SCORE` gap measured, as in the Dental, Vet and Childcare
-   cases.
+4. **Day 4 (done):** golden-set evaluation — 18 answerable,
+   6 unanswerable, 6 declined and 4 vehicle-excluded questions,
+   Recall@5 18/18 with the `MIN_SCORE` gap measured
+   (0.045 < 0.15 <= 0.166), as in the Dental, Vet and Childcare
+   cases. The set caught "do you repair windscreens" answering
+   from tyres on the word repair; repair/repairs are stopwords
+   now and the regression is pinned in `tests/test_eval.py`.
 5. **Day 5:** provider swap (Azure OpenAI first, Groq fallback,
    stdlib transport, template fallback) and a cost model per 100
    answered questions. Case finished.
@@ -199,10 +226,13 @@ python3 -m pytest tests/ -q
   real quote depends on the vehicle, parts choice and what
   inspection finds.
 - Retrieval is keyword TF-IDF: it handles customer phrasings that
-  share words with the services and falls back on the rest. There
-  is no golden set yet (day 4), so day-1 test questions are
-  written for the purpose and show the parts agree, not that
-  real customers phrase questions this way. Vehicle type only
+  share words with the services and falls back on the rest. The
+  day-4 golden set is written for the purpose, not collected
+  from real customers, so Recall@5 18/18 shows the parts agree
+  on these phrasings, not that real customers phrase questions
+  this way — and the lowest relevant score (0.166) sits close
+  to `MIN_SCORE` (0.15), so a terser real question can still
+  fall back. Vehicle type only
   filters when the caller states it in the `vehicle_type` field;
   the endpoint does not guess it from free text, so a client that
   never asks can still be shown a service for the wrong vehicle
