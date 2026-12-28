@@ -97,7 +97,7 @@ def measure_tokens() -> tuple[int, int]:
             continue
         results = retriever.search(
             row["question"], top_k=3,
-            child_age_months=row.get("child_age_months"))
+            child_age_months=(row.get("filters") or {}).get("child_age_months"))
         if not results:
             continue
         prompt = "\n".join(m["content"]

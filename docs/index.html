@@ -2,6 +2,8 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
 <link rel="icon" href="data:,">
@@ -166,13 +168,14 @@ input[type=range]{width:100%;accent-color:var(--accent)}
 .switcher a.current{background:var(--accent-soft);color:var(--accent);border-color:var(--accent)}
 .allergy-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:var(--amber-soft);border:1px solid color-mix(in srgb,var(--amber) 35%,transparent);border-radius:10px;padding:9px 12px;margin-bottom:12px;font-size:13.5px;font-weight:700}
 @media(max-width:860px){.hero-grid,.detail-grid,.demo-grid,.play-controls{grid-template-columns:1fr}.grid,.steps,.map-grid,.try-strip{grid-template-columns:1fr}.stats{grid-template-columns:1fr 1fr 1fr}.nav{display:none} h1{font-size:42px} .detail-card{padding:18px} .chat-log{height:300px}}
+@media (prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
 </style>
 </head>
 <body>
 <header class="topbar"><div class="wrap topbar-in">
   <div class="brand"><a class="back-portfolio" href="https://allen5288.github.io/#work">← Portfolio</a><div class="mark">AI/</div><div>AI Apps Collection <span style="color:var(--muted);font-weight:600">— Hub</span></div></div>
   <nav class="nav"><a href="#projects">Projects</a><a href="#sitemap">Site map</a><a href="#deploy">Deploy on GitHub Pages</a><a href="#add">Add an app</a></nav>
-  <a class="btn dark" href="https://github.com/Allen5288/AI-Apps-Collection" target="_blank" rel="noopener">GitHub repo ↗</a>
+  <a class="btn dark" href="https://github.com/Allen5288/AI-Apps-Collection" target="_blank" rel="noopener noreferrer">GitHub repo ↗</a>
 </div></header>
 
 <main class="wrap" id="homeView">
@@ -185,7 +188,7 @@ input[type=range]{width:100%;accent-color:var(--accent)}
         <div class="hero-actions">
           <a class="btn primary" href="#projects">Try the live demos ↓</a>
           <button class="btn" id="copyPagesBtn">Copy the Pages address</button>
-          <a class="btn" href="https://allen5288.github.io/" rel="noopener">Main Portfolio</a>
+          <a class="btn" href="https://allen5288.github.io/" rel="noopener noreferrer">Main Portfolio</a>
         </div>
         <div class="urlbox">
           <div><div style="font-size:12px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)">When Pages is switched on, this hub lives at</div><code class="mono" id="pagesUrl">allen5288.github.io/AI-Apps-Collection/</code></div>
@@ -259,7 +262,7 @@ input[type=range]{width:100%;accent-color:var(--accent)}
     <div class="map" style="background:var(--ink);color:var(--bg);border-color:var(--ink)">
       <h2 style="margin:0;font-size:24px">Adding the next sub-app takes 2 minutes</h2>
       <p style="opacity:.8;max-width:640px">Create the project folder in the repo as you already do for your daily work, add its README, then add one entry — with its demo — to the projects list in this hub file. The hub, search and filters pick it up.</p>
-      <div class="mono" style="background:rgba(255,255,255,.08);padding:14px;border-radius:12px;font-size:13px;overflow:auto">07 - Client Demos / 02 - Next App &nbsp;→&nbsp; add card + demo &nbsp;→&nbsp; push &nbsp;→&nbsp; live</div>
+      <div class="mono" style="background:rgba(255,255,255,.08);padding:14px;border-radius:12px;font-size:13px;overflow:auto">06 - Client Demos / 02 - Next App &nbsp;→&nbsp; add card + demo &nbsp;→&nbsp; push &nbsp;→&nbsp; live</div>
     </div>
   </section>
 </main>
@@ -283,7 +286,7 @@ input[type=range]{width:100%;accent-color:var(--accent)}
     <a href="https://allen5288.github.io/React-Apps-Collection/">React</a>
     <a href="https://allen5288.github.io/Devops-Apps-Collection/">DevOps</a>
   </div>
-  <div>AI Apps Collection — Hub · Built for Allen Xie in Sydney · Code lives at <a href="https://github.com/Allen5288/AI-Apps-Collection" target="_blank" rel="noopener" style="font-weight:800">github.com/Allen5288/AI-Apps-Collection</a>. Live demos run in your browser over synthetic demo documents — no real client, patient or medical data, and not medical advice.</div>
+  <div>AI Apps Collection — Hub · Built for Allen Xie in Sydney · Code lives at <a href="https://github.com/Allen5288/AI-Apps-Collection" target="_blank" rel="noopener noreferrer" style="font-weight:800">github.com/Allen5288/AI-Apps-Collection</a>. Live demos run in your browser over synthetic demo documents — no real client, patient or medical data, and not medical advice.</div>
 </div></footer>
 <div class="toast" id="toast">Copied</div>
 
@@ -433,7 +436,7 @@ function scoreDocs(docs,q,excludeAllergen){
     return {doc:d,score:Math.min(98, s*14 + (s?18:0))};
   }).sort(function(a,b){return b.score-a.score;});
 }
-function esc(s){return s.replace(/&/g,"&amp;").replace(/</g,"&lt;");}
+function esc(s){return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;");}
 
 /* ---------- Hub rendering ---------- */
 var grid=document.getElementById('grid');
@@ -520,7 +523,7 @@ function openProject(id){
     +'<div class="detail-grid"><div><h4>The problem</h4><p>'+p.problem+'</p><h4 style="margin-top:18px">What was built</h4><ul>'+p.built.map(function(b){return '<li>'+b+'</li>'}).join('')+'</ul><p style="font-size:13.5px"><strong>About this demo:</strong> retrieval, scoring, allergen pruning, citations, evaluation and prompt construction above run for real in JavaScript over the synthetic demo documents.</p></div>'
     +'<div><div class="kv"><div><strong>Folder in repo</strong><br><span class="mono" style="font-size:12px">'+p.path+'</span></div><div><strong>Stack</strong><br>'+p.stack.join(' · ')+'</div><div><strong>Sub-page address</strong><br><span class="mono" style="font-size:12px">allen5288.github.io/AI-Apps-Collection/#project/'+p.id+'</span></div></div>'
     +'<h4 style="margin-top:16px">How to run the full app</h4><pre class="mono" style="background:var(--code-bg);color:var(--code-ink);padding:14px;border-radius:12px;font-size:12.5px;white-space:pre-wrap">'+esc(p.run)+'</pre>'
-    +'<a class="btn primary" style="margin-top:12px" href="https://github.com/Allen5288/AI-Apps-Collection" target="_blank" rel="noopener">View code on GitHub ↗</a></div></div>';
+    +'<a class="btn primary" style="margin-top:12px" href="https://github.com/Allen5288/AI-Apps-Collection" target="_blank" rel="noopener noreferrer">View code on GitHub ↗</a></div></div>';
   homeView.style.display='none'; detailView.classList.add('active'); window.scrollTo(0,0);
   if(history.pushState) history.pushState(null,'','#project/'+id);
   if(p.id==="physio-clinic-rag") initChat("physio", physioDocs, true);

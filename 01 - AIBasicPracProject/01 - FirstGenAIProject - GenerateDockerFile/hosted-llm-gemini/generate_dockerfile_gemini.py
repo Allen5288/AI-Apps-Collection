@@ -2,7 +2,8 @@ import google.generativeai as genai
 import os
 
 # Set your API key here
-os.environ["GOOGLE_API_KEY"] = "xxxxxxxxxxxxxxxxxxxxxxxx"
+if not os.getenv("GOOGLE_API_KEY"):
+    raise RuntimeError("Set GOOGLE_API_KEY in the environment before running this script.")
 
 # Configure the Gemini model
 genai.configure(api_key=os.getenv("GOOGLE_API_KEY"))

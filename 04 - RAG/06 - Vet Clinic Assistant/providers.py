@@ -118,6 +118,12 @@ def _post_json(
         url, data=body, headers=headers, method="POST"
     )
     try:
+        from urllib.parse import urlparse
+        parsed_url = urlparse(request.full_url)
+        if parsed_url.scheme != 'https' and not (
+            parsed_url.scheme == 'http' and parsed_url.hostname in ('localhost', '127.0.0.1')
+        ):
+            raise ValueError(f'Unsafe provider URL scheme/host: {parsed_url.scheme}://{parsed_url.hostname}')
         with urllib.request.urlopen(request, timeout=timeout) as resp:
             return json.loads(resp.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:

@@ -1,27 +1,35 @@
-import os
-import shutil
-from fastapi import UploadFile
-import tempfile
+import uuid
+from pathlib import Path
 
-UPLOAD_DIR = "./uploaded_docs"
+from fastapi import UploadFile
+
+UPLOAD_DIR = Path("./uploaded_docs").resolve()
+MAX_FILE_BYTES = 10 * 1024 * 1024  # 10 MB per PDF
+
 
 def save_uploaded_files(files: list[UploadFile]) -> list[str]:
-    """
-    Save uploaded files to the server's upload directory.
-    
-    Args:
-        files (list[UploadFile]): List of uploaded files.
-        
-    Returns:
-        list[str]: List of file paths where the files are saved.
-    """
-    os.makedirs(UPLOAD_DIR, exist_ok=True)
+    """Save validated PDF uploads safely inside UPLOAD_DIR with size limits."""
+    UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
     file_paths = []
 
     for file in files:
-        temp_file_path = os.path.join(UPLOAD_DIR, file.filename)
-        with open(temp_file_path, "wb") as f:
-            shutil.copyfileobj(file.file, f)
-        file_paths.append(temp_file_path)
+        base = Path(file.filename or "").name
+        if not base or not base.lower().endswith(".pdf"):
+            raise ValueError("Only .pdf uploads are allowed")
+        target = (UPLOAD_DIR / f"{uuid.uuid4().hex}-{base}").resolve()
+        if UPLOAD_DIR not in target.parents:
+            raise ValueError("Invalid upload filename")
+        total = 0
+        try:
+            with open(target, "wb") as f:
+                while chunk := file.file.read(64 * 1024):
+                    total += len(chunk)
+                    if total > MAX_FILE_BYTES:
+                        raise ValueError("PDF exceeds 10 MB upload limit")
+                    f.write(chunk)
+        except Exception:
+            target.unlink(missing_ok=True)
+            raise
+        file_paths.append(str(target))
 
     return file_paths
