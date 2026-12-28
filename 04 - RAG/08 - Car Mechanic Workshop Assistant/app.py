@@ -3,10 +3,12 @@
 FastAPI server: POST /ask retrieves matching services with the
 stdlib TF-IDF retriever (retrieval.py), answers from them
 (answer.py), and returns the answer with citations. GET /health
-reports the service count and which path writes answers. Answers
-are templates at this point, and the response says so
-(provider="template"); the provider swap is day 5, and declines
-and the fallback will never reach a provider.
+reports the service count and which path writes answers. Day 5
+adds the provider swap (providers.py): Azure OpenAI first, Groq
+second, template last — and template only unless LLM_PROVIDER
+and its keys are set in the environment, so the demo and the
+tests make no live calls. Declines and the fallback never
+reach a provider.
 
 Safety order inside /ask, before retrieval runs: emissions or
 safety-system defeat work, odometer tampering, an exact diagnosis
@@ -68,7 +70,8 @@ from datetime import date
 from fastapi import FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field, field_validator
 
-from answer import check_decline, compose
+from answer import build_prompt, check_decline, compose
+from providers import generate_answer, provider_name
 from bookings import (
     BookingConflict,
     BookingError,
@@ -129,9 +132,9 @@ class AskResponse(BaseModel):
     # True only when the question was declined before retrieval
     # ran. A declined answer has no citations.
     declined: bool = False
-    # Which path wrote the answer. "template" until the day-5
-    # provider swap, and the fallback whenever a provider is
-    # unconfigured or fails.
+    # Which path wrote the answer: "azure", "groq" or
+    # "template" (the default, and the fallback whenever a
+    # provider is unconfigured or fails).
     provider: str = "template"
     # The service information behind every answer is invented
     # demo data (see data/services.json). Stated on every
@@ -145,7 +148,7 @@ def health() -> dict:
     return {
         "status": "ok",
         "services": len(RETRIEVER.services),
-        "provider": "template",
+        "provider": provider_name(),
         "sample_data": True,
     }
 
@@ -166,8 +169,19 @@ def ask(body: AskRequest) -> AskResponse:
         vehicle_type=body.vehicle_type,
     )
     answered = compose(results)
+    # Provider swap (day 5): only a grounded answer is offered
+    # to a configured provider, to reword. Declines returned
+    # above and the no-match fallback here never reach one, and
+    # any provider failure returns the template text labelled
+    # "template" (providers.generate_answer).
+    if answered.fallback:
+        text, provider = answered.text, "template"
+    else:
+        generated = generate_answer(
+            build_prompt(body.question, results), answered.text)
+        text, provider = generated.text, generated.provider
     return AskResponse(
-        answer=answered.text,
+        answer=text,
         citations=[
             Citation(
                 n=i,
@@ -178,6 +192,7 @@ def ask(body: AskRequest) -> AskResponse:
             for i, result in enumerate(results, start=1)
         ],
         fallback=answered.fallback,
+        provider=provider,
     )
 
 

@@ -48,7 +48,7 @@ three failure modes matter more than fluency:
   first place, and questions about other customers' vehicles are
   declined too.
 
-## What is here (day 4 of 5)
+## What is here (day 5 of 5 — case finished)
 
 - `data/services.json` — 12 sample services across servicing
   (logbook for petrol/diesel/hybrid, a separate electric vehicle
@@ -76,7 +76,12 @@ three failure modes matter more than fluency:
   retrieval with citations, from price and duration attached →
   plain fallback. Nothing in an answer comes from anywhere but
   the matched services, and the sample-data label rides on every
-  composed answer.
+  composed answer. Day 5 adds the grounded prompt
+  (`SYSTEM_PROMPT` / `build_prompt`) for the provider swap:
+  only the retrieved services, with from price, duration and
+  applicable vehicle types attached, no invented price or
+  policy, no diagnosis or firm quote, no safe-to-drive
+  judgement, sample-data label kept.
 - `tests/test_retrieval.py` — retrieval hits for the main
   customer questions, vehicle-type exclusion in both directions
   (no logbook or DPF service for an electric vehicle, no EV
@@ -92,10 +97,10 @@ three failure modes matter more than fluency:
   safety order runs inside the endpoint: declines first
   (`declined: true`, no citations), then retrieval with the
   category and vehicle-type filters applied before ranking, then
-  the plain fallback. Answers are templates at this point and the
-  response says so (`provider: "template"`), with
-  `sample_data: true` on every response, declines and fallback
-  included.
+  the plain fallback. `provider` names the path that wrote the
+  answer (`"template"` unless a provider is configured, day 5),
+  with `sample_data: true` on every response, declines and
+  fallback included.
 - `tests/test_app.py` — endpoint tests: health shape, cited
   answers, vehicle-type exclusion over HTTP in both directions,
   category filtering, declines with no citations, the fallback,
@@ -137,7 +142,7 @@ three failure modes matter more than fluency:
   vehicle-excluded (no logbook oil change for an electric
   vehicle, no EV service or DPF clean for a petrol car). Each
   row also carries an `acceptable_answer` / `must_not` rubric
-  for day 5. Measured on this data: Recall@5 18/18, first
+  for the day-5 provider prompt. Measured on this data: Recall@5 18/18, first
   relevant at rank 1 for all 18, and the `MIN_SCORE` gap is
   highest unanswerable 0.045 < 0.15 <= lowest relevant 0.166
   ("what does a rego check cover"). The set caught one real
@@ -149,9 +154,39 @@ three failure modes matter more than fluency:
   Recall@5, every gate, `MIN_SCORE` inside the measured gap,
   the windscreen-repair regression) so a retriever, data or
   decline-pattern change that breaks the set fails the suite.
+- `providers.py` (day 5) — the provider swap. Template answers
+  stay the default and the fallback; a hosted model rewords a
+  grounded answer only when configured in the environment
+  (`LLM_PROVIDER=azure` with `AZURE_OPENAI_ENDPOINT` /
+  `AZURE_OPENAI_DEPLOYMENT` / `AZURE_OPENAI_API_KEY`, or
+  `LLM_PROVIDER=groq` with `GROQ_API_KEY`). Azure is tried
+  first, Groq second when its key is also set, template last.
+  Transport is stdlib `urllib` — no SDK, no new dependency.
+  Declines and the no-match fallback never reach a provider,
+  and any provider failure (missing config, HTTP, network,
+  malformed or empty response) returns the template text with
+  `provider: "template"` in the response, so which path wrote
+  an answer is never silent.
+- `tests/test_providers.py` (day 5) — offline, fake transport:
+  template by default with no calls, Azure/Groq request
+  shapes, Azure-fails-to-Groq, everything-fails-to-template,
+  misconfiguration and malformed responses, plus endpoint-level
+  proof that declines and the fallback never call the provider
+  seam, and the cost-model arithmetic.
+- `eval/cost.py` (day 5) — cost per 100 answered questions.
+  Retrieval is in-process TF-IDF, so generation is the only
+  paid step, and declined/no-match questions cost nothing
+  because they never reach a provider. Token counts are
+  measured from the golden set (`--measure`: mean 296 prompt /
+  137 answer tokens over the 18 answerable rows, words x 1.3);
+  the defaults round up to 325 in / 160 out. At indicative
+  list rates (check the pricing pages before budgeting) that
+  is about $0.24 per 100 answered questions on Azure GPT-4o
+  rates and $0.03 on Groq Llama 3.3 70B rates — an order of
+  magnitude, not a bill.
 - `requirements.txt` — FastAPI/uvicorn/httpx for the server and
-  test client; retrieval, the composer and the scorer stay
-  stdlib.
+  test client; retrieval, the composer, the provider transport
+  and the scorer stay stdlib.
 
 ## Run it
 
@@ -186,7 +221,14 @@ curl http://127.0.0.1:8000/bookings
 ```bash
 python3 -m pytest tests/ -q
 python3 eval/score_recall.py   # Recall@5 + decline/exclusion gates
+python3 eval/cost.py            # cost per 100 answered questions
+python3 eval/cost.py --measure  # re-measure tokens from the golden set
 ```
+
+To try a live provider (optional; nothing is called without
+this), set the environment variables listed under
+`providers.py` above before starting uvicorn. `/health` and
+every `/ask` response name the provider that wrote the answer.
 
 ## Build plan (5 days)
 
@@ -214,9 +256,11 @@ python3 eval/score_recall.py   # Recall@5 + decline/exclusion gates
    cases. The set caught "do you repair windscreens" answering
    from tyres on the word repair; repair/repairs are stopwords
    now and the regression is pinned in `tests/test_eval.py`.
-5. **Day 5:** provider swap (Azure OpenAI first, Groq fallback,
-   stdlib transport, template fallback) and a cost model per 100
-   answered questions. Case finished.
+5. **Day 5 (done):** provider swap (Azure OpenAI first, Groq
+   fallback, stdlib transport, template fallback) and a cost
+   model per 100 answered questions (measured 296 prompt / 137
+   answer tokens; about $0.24 Azure GPT-4o rates, $0.03 Groq
+   Llama 3.3 70B rates, indicative). **Case finished.**
 
 ## Honest limits
 
@@ -243,6 +287,13 @@ python3 eval/score_recall.py   # Recall@5 + decline/exclusion gates
   closed in the sample hours but no holiday calendar is in the
   data, so a holiday drop-off request is caught when the
   workshop confirms, not at capture.
+- No live provider call has been made for this case: the swap
+  is tested offline with a fake transport, and the cost table
+  uses indicative rates and template answer lengths, so both
+  need a real key and current pricing before they mean more
+  than "the wiring and the arithmetic are right". Neither
+  `/ask` nor `/bookings` has auth or rate limiting — it is a
+  local demo server, not something to expose as-is.
 - The decline patterns are narrow and explicit by design, so a
   paraphrase that avoids the listed phrases can still reach
   retrieval — where it can only be answered from published

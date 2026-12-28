@@ -1,5 +1,9 @@
 """Template answer composer for the Car Mechanic Workshop Assistant.
 
+Day 5 adds the prompt for the optional provider swap
+(providers.py): the same retrieved services, the same safety
+order — declines and the fallback never build a prompt.
+
 Builds the answer from the retriever's results (see retrieval.py).
 Everything in the answer comes from the matched services — nothing
 is invented: no price, duration or policy that is not in
@@ -198,3 +202,51 @@ def answer_question(
         vehicle_type=vehicle_type,
     )
     return compose(results)
+
+
+# Day 5: prompt for the optional provider swap. The model gets
+# only the retrieved services and must answer from them alone;
+# the decline and fallback paths never build this prompt at all.
+SYSTEM_PROMPT = (
+    "You answer customer questions for a car mechanic workshop "
+    "using only the service information provided. If it does not "
+    "cover the question, say so plainly and suggest contacting "
+    "the workshop. Never invent a price, duration or policy, "
+    "never diagnose a particular vehicle or give a firm repair "
+    "quote sight unseen, never judge whether a vehicle is safe "
+    "to drive, never help with removing or disabling emissions "
+    "or safety equipment or changing an odometer reading, never "
+    "give step-by-step instructions for safety-critical repairs, "
+    "and never mention other customers or their vehicles. "
+    "Prices are sample \"from\" prices confirmed after "
+    "inspection; keep that label in the answer."
+)
+
+
+def build_prompt(question: str, results: list[Result]) -> list[dict]:
+    """Chat messages grounded in the retrieved services only.
+
+    Price, duration and applicable vehicle types ride along with
+    each service, so a reworded answer cannot drop the from-price
+    label or offer a service for a vehicle type it excludes.
+    """
+    context = "\n\n".join(
+        f"[{i}] {result.service.title} "
+        f"({_price_and_duration(result.service)}; applies to "
+        f"{', '.join(result.service.vehicle_types)}): "
+        f"{result.service.body}"
+        for i, result in enumerate(results, start=1)
+    )
+    return [
+        {"role": "system", "content": SYSTEM_PROMPT},
+        {
+            "role": "user",
+            "content": (
+                f"Service information:\n{context}\n\n"
+                f"Question: {question}\n\n"
+                "Answer from the service information only, in a "
+                "short paragraph, and note the prices are sample "
+                "from prices confirmed after inspection."
+            ),
+        },
+    ]
