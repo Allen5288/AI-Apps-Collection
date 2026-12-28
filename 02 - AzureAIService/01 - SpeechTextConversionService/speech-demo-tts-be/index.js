@@ -31,7 +31,10 @@ const storage = multer.diskStorage({
   },
 });
 
-const upload = multer({ storage: storage });
+const upload = multer({
+  storage: storage,
+  limits: { fileSize: 10 * 1024 * 1024 },
+});
 
 app.get("/api/Voice/get-speech-token", async (req, res, next) => {
   res.setHeader("Content-Type", "application/json");
@@ -39,8 +42,11 @@ app.get("/api/Voice/get-speech-token", async (req, res, next) => {
   const speechRegion = process.env.AZURE_REGION;
 
   if (
+    !speechKey ||
+    !speechRegion ||
     speechKey === "paste-your-speech-key-here" ||
-    speechRegion === "paste-your-speech-region-here"
+    speechRegion === "paste-your-speech-region-here" ||
+    !/^[a-z0-9-]+$/i.test(speechRegion)
   ) {
     res
       .status(400)

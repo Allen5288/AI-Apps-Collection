@@ -28,13 +28,13 @@ GOLDEN = [
     {"question": "How much does an initial consultation cost?", "expected_source": "prices-and-hours.md", "must_contain": "$95"},
     {"question": "Do you bulk bill?", "expected_source": "bulk-billing.md", "must_contain": "do not bulk bill"},
     {"question": "Can I claim physiotherapy on my private health insurance?", "expected_source": "bulk-billing.md", "must_contain": "private health"},
-    {"question": "Do I need a GP referral to book?", "expected_source": "faqs.md", "must_contain": "do not need a GP referral"},
+    {"question": "Do I need a GP referral to book?", "expected_source": "faqs.md", "must_contain": "do not need a gp referral"},
     {"question": "What exercises are on the lower back handout?", "expected_source": "exercise-handouts.md", "must_contain": "pelvic tilt"},
     {"question": "Do you treat sports injuries?", "expected_source": "services.md", "must_contain": "sports physiotherapy"},
     {"question": "How do I cancel my appointment, and is there a fee?", "expected_source": "faqs.md", "must_contain": "$40"},
     {"question": "Do you offer telehealth appointments?", "expected_source": "faqs.md", "must_contain": "telehealth"},
     {"question": "What should I bring to my first appointment?", "expected_source": "services.md", "must_contain": "referral letter"},
-    {"question": "What is my MRI result?", "expected_source": None, "must_contain": "not in our documents"},
+    {"question": "What is my MRI result?", "expected_source": None, "must_contain": "could not find that in our documents"},
 ]
 
 
