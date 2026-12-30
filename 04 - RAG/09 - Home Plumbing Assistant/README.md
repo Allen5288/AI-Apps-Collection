@@ -50,7 +50,7 @@ fluency:
   first place, and questions about other customers' properties
   or bills are declined too.
 
-## What is here (day 1 of 5)
+## What is here (day 2 of 5)
 
 - `data/services.json` — 12 sample services across drainage,
   emergency, repairs, hot water, compliance, strata, renovations
@@ -75,6 +75,18 @@ fluency:
   Nothing in an answer comes from anywhere but the matched
   services, and the sample-data label rides on every composed
   answer, declines and fallback included.
+- `app.py` — FastAPI server (day 2). `POST /ask` takes a
+  question plus optional `top_k` (1–5), `category` and an
+  explicit `property_type` (`residential`, `strata` or
+  `commercial` — asked for, never guessed from free text), and
+  returns the answer with numbered citations (id, title, score),
+  `fallback`, `declined`, `provider` (`template` until day 5)
+  and `sample_data`. Declines are checked before retrieval runs,
+  so a declined question returns `declined: true` with no
+  citations. `GET /health` reports status, service count,
+  provider and the sample-data flag. Invalid input — a missing,
+  blank or over-long question, an unknown category or property
+  type, `top_k` out of range — is a 422, not a silent fallback.
 - `tests/test_retrieval.py` — retrieval hits for the main
   customer questions, property-type exclusion in both directions
   (no strata-only service for a house, no residential-only
@@ -83,8 +95,32 @@ fluency:
   question, and the decline/fallback behaviour, including that
   general price, backflow and booking questions are *not*
   declined.
-- `requirements.txt` — FastAPI/uvicorn/httpx for day 2; day 1
-  itself needs nothing beyond pytest.
+- `tests/test_app.py` — the HTTP layer: health, a cited answer,
+  property-type exclusion and inclusion through `/ask`, category
+  filtering, `top_k`, decline-before-retrieval and fallback
+  responses, and 422s for invalid input.
+- `requirements.txt` — FastAPI/uvicorn/httpx for the server and
+  its test client; retrieval itself needs nothing beyond the
+  standard library.
+
+## Run it
+
+```bash
+pip install -r requirements.txt
+uvicorn app:app --reload
+# -> http://127.0.0.1:8000/docs
+```
+
+```bash
+curl -X POST http://127.0.0.1:8000/ask \
+  -H "Content-Type: application/json" \
+  -d '{"question": "how much does blocked drain clearing cost from?"}'
+curl -X POST http://127.0.0.1:8000/ask \
+  -H "Content-Type: application/json" \
+  -d '{"question": "annual backflow prevention testing and report",
+       "property_type": "strata"}'
+curl http://127.0.0.1:8000/health
+```
 
 ## Run the tests
 
@@ -92,12 +128,27 @@ fluency:
 python -m pytest tests/ -q
 ```
 
+## 2026-12-31 — Day 2: `/ask` endpoint
+
+Added the FastAPI layer over day 1's retriever and composer:
+`POST /ask` with an explicit `property_type` field and category
+filter applied before ranking, decline-before-retrieval kept at
+the HTTP boundary, numbered citations with scores, and
+`fallback` / `declined` / `provider` / `sample_data` on every
+response. `GET /health` reports the service count and the
+template provider. Input validation is strict on purpose: an
+unknown property type or category is a 422 rather than a filter
+that silently does nothing, because a dropped property-type
+filter is exactly how a strata-only service gets sold to a
+house. Answers are still template-composed from the matched
+services only; the provider swap stays on day 5.
+
 ## Five-day plan
 
-- Day 1 (this commit): sample services, TF-IDF retriever with
+- Day 1 (done): sample services, TF-IDF retriever with
   property-type filter, decline-first template answers, tests.
-- Day 2: FastAPI `POST /ask` + `GET /health`, explicit
-  `property_type` field, 422s for invalid input.
+- Day 2 (this commit): FastAPI `POST /ask` + `GET /health`,
+  explicit `property_type` field, 422s for invalid input.
 - Day 3: job-request capture (contact, property type, service
   must suit the property, preferred day, emergency flag),
   stored as `received`, never auto-confirmed.
@@ -111,4 +162,6 @@ python -m pytest tests/ -q
 Sample data only — no real business, prices or availability.
 Retrieval is keyword TF-IDF, not embeddings; synonyms outside
 the keyword lists can miss until the day-4 golden set measures
-it. Nothing here books, dispatches or quotes a real job.
+it. The server is template-only until day 5, holds no state,
+and is not deployed anywhere. Nothing here books, dispatches or
+quotes a real job.
