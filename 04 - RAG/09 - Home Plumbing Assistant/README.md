@@ -9,6 +9,9 @@ strata common property, bathroom renovations, sewer camera
 inspections, hidden leak detection, stormwater, and booking and
 callout fees. It never invents a price, a duration or a policy —
 if the answer is not in the service information, it says so.
+Customers can also leave a job request, stored as `received`
+for the business to confirm; nothing is auto-confirmed, and no
+arrival time or firm price is promised.
 
 Every price, duration and policy in `data/services.json` is
 **sample data** for this demo, labelled as such in the file and in
@@ -33,7 +36,9 @@ fluency:
   service lists the property types it applies to (residential,
   strata, commercial), and a stated property type hard-filters
   services before ranking — the same shape as the Vet case's
-  species filter and the Car Mechanic case's vehicle type.
+  species filter and the Car Mechanic case's vehicle type. The
+  same check runs again at job-request capture, against the
+  same loaded service records, so the two can never drift.
 - **General information vs a diagnosis.** Explaining what a
   camera inspection involves and what it costs from is fine;
   telling a customer exactly what is wrong under their slab, or
@@ -48,9 +53,11 @@ fluency:
   backflow installation) are declined outright. There is no
   procedure for any of it in the searchable data to leak in the
   first place, and questions about other customers' properties
-  or bills are declined too.
+  or bills are declined too. A job-request description asking
+  for declined work is rejected with the same wording, so
+  capture is not a side door around the declines.
 
-## What is here (day 2 of 5)
+## What is here (day 3 of 5)
 
 - `data/services.json` — 12 sample services across drainage,
   emergency, repairs, hot water, compliance, strata, renovations
@@ -75,18 +82,44 @@ fluency:
   Nothing in an answer comes from anywhere but the matched
   services, and the sample-data label rides on every composed
   answer, declines and fallback included.
-- `app.py` — FastAPI server (day 2). `POST /ask` takes a
-  question plus optional `top_k` (1–5), `category` and an
-  explicit `property_type` (`residential`, `strata` or
-  `commercial` — asked for, never guessed from free text), and
-  returns the answer with numbered citations (id, title, score),
-  `fallback`, `declined`, `provider` (`template` until day 5)
-  and `sample_data`. Declines are checked before retrieval runs,
-  so a declined question returns `declined: true` with no
-  citations. `GET /health` reports status, service count,
-  provider and the sample-data flag. Invalid input — a missing,
-  blank or over-long question, an unknown category or property
-  type, `top_k` out of range — is a 422, not a silent fallback.
+- `job_requests.py` — job-request capture rules and store,
+  stdlib only and framework-free. A request carries name, at
+  least one contact (email or phone), an explicit property
+  type, the chosen service, a short problem description, a
+  preferred day and an emergency flag. The service must suit
+  the property type, the booking-information entry is not
+  bookable, strata common-property work requires its work-order
+  reference, the emergency flag must match the emergency
+  service and be for today or tomorrow, and declined-work
+  descriptions are rejected before storage. Requests are stored
+  as `received`, never auto-confirmed, with the sample from
+  price and duration attached. A retried submission with the
+  same `Idempotency-Key` returns the original (a different
+  payload under the same key is a conflict), and the same
+  contact asking for the same service on the same day gets the
+  existing request back marked duplicate. The staff view masks
+  contact details and omits the description. No street address
+  is collected at this stage.
+- `app.py` — FastAPI server. `POST /ask` takes a question plus
+  optional `top_k` (1–5), `category` and an explicit
+  `property_type` (`residential`, `strata` or `commercial` —
+  asked for, never guessed from free text), and returns the
+  answer with numbered citations (id, title, score), `fallback`,
+  `declined`, `provider` (`template` until day 5) and
+  `sample_data`. Declines are checked before retrieval runs, so
+  a declined question returns `declined: true` with no
+  citations. `POST /job-requests` stores a request as `received`
+  (201, or 200 with `duplicate: true` for an existing one, 409
+  for an idempotency-key conflict, 422 with the reason for a
+  rule failure; extra fields are rejected so a typo'd field
+  cannot silently drop the eligibility check).
+  `GET /job-requests` lists requests emergencies-first with
+  masked contacts, filterable by `service_id` and `emergency`.
+  `GET /health` reports status, service count, stored-request
+  count, provider and the sample-data flag. Invalid input — a
+  missing, blank or over-long question, an unknown category or
+  property type, `top_k` out of range — is a 422, not a silent
+  fallback. "Today" for date rules is the Sydney date.
 - `tests/test_retrieval.py` — retrieval hits for the main
   customer questions, property-type exclusion in both directions
   (no strata-only service for a house, no residential-only
@@ -95,13 +128,19 @@ fluency:
   question, and the decline/fallback behaviour, including that
   general price, backflow and booking questions are *not*
   declined.
-- `tests/test_app.py` — the HTTP layer: health, a cited answer,
-  property-type exclusion and inclusion through `/ask`, category
-  filtering, `top_k`, decline-before-retrieval and fallback
-  responses, and 422s for invalid input.
+- `tests/test_app.py` — the `/ask` HTTP layer: health, a cited
+  answer, property-type exclusion and inclusion through `/ask`,
+  category filtering, `top_k`, decline-before-retrieval and
+  fallback responses, and 422s for invalid input.
+- `tests/test_job_requests.py` — capture rules with an injected
+  date (eligibility in both directions, work-order requirement,
+  emergency-flag agreement, declined descriptions, contact and
+  date rules), duplicate and idempotency handling, masked staff
+  view, emergency-first listing, and the HTTP layer (201/200/
+  409/422, masked list, health count).
 - `requirements.txt` — FastAPI/uvicorn/httpx for the server and
-  its test client; retrieval itself needs nothing beyond the
-  standard library.
+  its test client; retrieval and job-request capture need
+  nothing beyond the standard library.
 
 ## Run it
 
@@ -119,6 +158,16 @@ curl -X POST http://127.0.0.1:8000/ask \
   -H "Content-Type: application/json" \
   -d '{"question": "annual backflow prevention testing and report",
        "property_type": "strata"}'
+curl -X POST http://127.0.0.1:8000/job-requests \
+  -H "Content-Type: application/json" \
+  -d '{"customer_name": "Sam Example",
+       "email": "sam@example.com",
+       "property_type": "residential",
+       "service_id": "blocked-drain-clearing",
+       "description": "Kitchen drain is blocked and gurgling.",
+       "preferred_date": "2027-01-04",
+       "emergency": false}'
+curl http://127.0.0.1:8000/job-requests
 curl http://127.0.0.1:8000/health
 ```
 
@@ -127,6 +176,29 @@ curl http://127.0.0.1:8000/health
 ```bash
 python -m pytest tests/ -q
 ```
+
+## 2027-01-01 — Day 3: job-request capture
+
+Added `job_requests.py` and the `/job-requests` endpoints. A
+customer leaves contact details, property type, service, a
+short description, a preferred day and an emergency flag; the
+request is stored as `received` and the business confirms
+afterwards — the response says plainly that it is not a
+confirmed booking, and an emergency response promises no
+arrival time and points at turning the water off at the meter
+and phoning instead of waiting on a web form. Eligibility is
+checked at capture against the same service records retrieval
+uses, so backflow testing still cannot be requested for a
+house; strata common-property work needs its work-order
+reference; the emergency flag must match the emergency service
+and be for today or tomorrow; and a description asking for
+declined work is rejected with the day-1 decline wording
+before anything is stored. Retries are safe: the same
+`Idempotency-Key` returns the original request, and the same
+contact, service and day returns the existing request marked
+duplicate rather than splitting one job across two records.
+The list endpoint masks contacts and omits descriptions, and
+no street address is collected. Requests live in memory only.
 
 ## 2026-12-31 — Day 2: `/ask` endpoint
 
@@ -147,11 +219,11 @@ services only; the provider swap stays on day 5.
 
 - Day 1 (done): sample services, TF-IDF retriever with
   property-type filter, decline-first template answers, tests.
-- Day 2 (this commit): FastAPI `POST /ask` + `GET /health`,
+- Day 2 (done): FastAPI `POST /ask` + `GET /health`,
   explicit `property_type` field, 422s for invalid input.
-- Day 3: job-request capture (contact, property type, service
-  must suit the property, preferred day, emergency flag),
-  stored as `received`, never auto-confirmed.
+- Day 3 (this commit): job-request capture (contact, property
+  type, service must suit the property, preferred day,
+  emergency flag), stored as `received`, never auto-confirmed.
 - Day 4: golden-set evaluation (Recall@5, decline set,
   property-type exclusion set) and any retriever fix it forces.
 - Day 5: provider swap (Azure-first, Groq fallback, template
@@ -162,6 +234,8 @@ services only; the provider swap stays on day 5.
 Sample data only — no real business, prices or availability.
 Retrieval is keyword TF-IDF, not embeddings; synonyms outside
 the keyword lists can miss until the day-4 golden set measures
-it. The server is template-only until day 5, holds no state,
-and is not deployed anywhere. Nothing here books, dispatches or
-quotes a real job.
+it. The server is template-only until day 5 and is not deployed
+anywhere. Job requests are held in memory only, lost on
+restart, with no staff login in front of the masked list; a
+real business would use a database, staff auth and a retention
+policy. Nothing here books, dispatches or quotes a real job.

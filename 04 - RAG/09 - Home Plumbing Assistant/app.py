@@ -1,9 +1,13 @@
-"""Ask endpoint for the Home Plumbing Assistant.
+"""Ask and job-request endpoints for the Home Plumbing Assistant.
 
 FastAPI server: POST /ask retrieves matching services with the
 stdlib TF-IDF retriever (retrieval.py), answers from them
-(answer.py), and returns the answer with citations. GET /health
-reports the service count and which path writes answers — the
+(answer.py), and returns the answer with citations. POST
+/job-requests captures a job request (job_requests.py) stored
+as ``received`` — never auto-confirmed, no arrival time or firm
+price promised — and GET /job-requests lists requests with
+contact details masked. GET /health reports the service count,
+the stored-request count and which path writes answers — the
 template composer only, until the day-5 provider swap. Declines
 and the fallback never reach a provider in any case.
 
@@ -22,6 +26,17 @@ type is an explicit field: the endpoint asks for it rather than
 guessing it from free text, and an unknown value is a 422, not
 a silently ignored filter. When nothing clears MIN_SCORE the
 answer is the plain fallback, not a guess.
+
+Job requests apply the same eligibility rule at capture time:
+the chosen service must suit the stated property type, the
+booking-information entry is not bookable, strata common-
+property work needs its work-order reference, the emergency
+flag must match the emergency service (and be for today or
+tomorrow), and a description asking for declined work is
+rejected before anything is stored. Domain failures are 422
+with the reason; an Idempotency-Key reused with a different
+payload is 409; a duplicate returns the existing request with
+200 instead of creating a second record.
 
 Every response carries sample_data=true: the business, its
 prices and durations in data/services.json are invented demo
@@ -44,19 +59,38 @@ Try:
     curl -X POST http://127.0.0.1:8000/ask \
       -H "Content-Type: application/json" \
       -d '{"question": "how do I bypass the water meter?"}'
+    curl -X POST http://127.0.0.1:8000/job-requests \
+      -H "Content-Type: application/json" \
+      -d '{"customer_name": "Sam Example",
+           "email": "sam@example.com",
+           "property_type": "residential",
+           "service_id": "blocked-drain-clearing",
+           "description": "Kitchen drain is blocked and gurgling.",
+           "preferred_date": "2027-01-04",
+           "emergency": false}'
+    curl http://127.0.0.1:8000/job-requests
     curl http://127.0.0.1:8000/health
 
-Day 3 adds job-request capture. Nothing here books, dispatches
-or quotes a real job, and no response from this server promises
-an arrival time or a firm price.
+Nothing here books, dispatches or quotes a real job, and no
+response from this server promises an arrival time or a firm
+price. Requests are held in memory only and lost on restart.
 """
 
 from __future__ import annotations
 
-from fastapi import FastAPI
-from pydantic import BaseModel, Field, field_validator
+from datetime import date, datetime
+from zoneinfo import ZoneInfo
+
+from fastapi import FastAPI, Header, HTTPException, Response
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from answer import SAMPLE_LABEL, compose, decline_reason
+from job_requests import (
+    JobRequestConflict,
+    JobRequestError,
+    JobRequestStore,
+    validate_job_request,
+)
 from retrieval import Retriever
 
 app = FastAPI(title="Home Plumbing Assistant")
@@ -66,6 +100,14 @@ app = FastAPI(title="Home Plumbing Assistant")
 # its published services would restart (or later, reload) the
 # process rather than have /ask read the file every time.
 RETRIEVER = Retriever()
+
+# In-memory request store: process-local on purpose for the
+# demo, so nothing personal is written to disk and requests are
+# lost on restart. job_requests.JobRequestStore is the seam a
+# database-backed store would replace.
+JOB_REQUESTS = JobRequestStore()
+
+SYDNEY = ZoneInfo("Australia/Sydney")
 
 
 class AskRequest(BaseModel):
@@ -121,11 +163,39 @@ class AskResponse(BaseModel):
     sample_data: bool = True
 
 
+class JobRequestBody(BaseModel):
+    # Extra fields are rejected rather than ignored: a typo'd
+    # "property_typ" silently dropped would store a request
+    # with no eligibility check behind it, which is exactly
+    # the failure the explicit property_type field exists to
+    # prevent.
+    model_config = ConfigDict(extra="forbid")
+
+    customer_name: str = Field(min_length=2, max_length=80)
+    email: str | None = Field(default=None, max_length=254)
+    phone: str | None = Field(default=None, max_length=20)
+    property_type: str = Field(
+        pattern="^(residential|strata|commercial)$",
+        description=(
+            "the customer's property type; the chosen service "
+            "must apply to it"
+        ),
+    )
+    service_id: str = Field(min_length=1, max_length=80)
+    description: str = Field(min_length=10, max_length=500)
+    preferred_date: date
+    emergency: bool = False
+    work_order_reference: str | None = Field(
+        default=None, max_length=60
+    )
+
+
 @app.get("/health")
 def health() -> dict:
     return {
         "status": "ok",
         "services": len(RETRIEVER.services),
+        "job_requests": len(JOB_REQUESTS),
         "provider": "template",
         "sample_data": True,
     }
@@ -167,3 +237,63 @@ def ask(body: AskRequest) -> AskResponse:
         declined=answered.declined,
         sample_data=answered.sample_data,
     )
+
+
+@app.post("/job-requests", status_code=201)
+def create_job_request(
+    body: JobRequestBody,
+    response: Response,
+    idempotency_key: str | None = Header(
+        default=None, alias="Idempotency-Key", max_length=200
+    ),
+) -> dict:
+    # "Today" is the business's today (Sydney), not the
+    # server's UTC date, so an emergency request late in the
+    # Sydney evening is not judged against yesterday.
+    today = datetime.now(SYDNEY).date()
+    try:
+        fields = validate_job_request(
+            services=RETRIEVER.services,
+            customer_name=body.customer_name,
+            email=body.email,
+            phone=body.phone,
+            property_type=body.property_type,
+            service_id=body.service_id,
+            description=body.description,
+            preferred_date=body.preferred_date,
+            emergency=body.emergency,
+            work_order_reference=body.work_order_reference,
+            today=today,
+        )
+        request, duplicate = JOB_REQUESTS.add(
+            fields, idempotency_key=idempotency_key
+        )
+    except JobRequestConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except JobRequestError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if duplicate:
+        # Nothing new was created: the existing request comes
+        # back with 200 so a retrying client can tell the
+        # difference without treating it as a failure.
+        response.status_code = 200
+    return request.public(duplicate=duplicate)
+
+
+@app.get("/job-requests")
+def list_job_requests(
+    service_id: str | None = None,
+    emergency: bool | None = None,
+) -> dict:
+    # Staff view, masked: this demo list has no login in front
+    # of it, so it must not expose contact details or problem
+    # descriptions. Emergencies sort first.
+    return {
+        "job_requests": [
+            request.staff()
+            for request in JOB_REQUESTS.list(
+                service_id=service_id, emergency=emergency
+            )
+        ],
+        "sample_data": True,
+    }
