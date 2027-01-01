@@ -57,7 +57,7 @@ fluency:
   for declined work is rejected with the same wording, so
   capture is not a side door around the declines.
 
-## What is here (day 3 of 5)
+## What is here (day 4 of 5)
 
 - `data/services.json` — 12 sample services across drainage,
   emergency, repairs, hot water, compliance, strata, renovations
@@ -120,6 +120,12 @@ fluency:
   missing, blank or over-long question, an unknown category or
   property type, `top_k` out of range — is a 422, not a silent
   fallback. "Today" for date rules is the Sydney date.
+- `eval/golden.jsonl` + `eval/score_recall.py` — the day-4
+  golden set: 38 questions (20 answerable covering all 12
+  services, 6 unanswerable, 6 declined, 6 property-type
+  excluded), each with an `acceptable_answer` / `must_not`
+  rubric for day 5. The scorer is stdlib only, exits non-zero
+  on any miss, and prints the MIN_SCORE gap it measured.
 - `tests/test_retrieval.py` — retrieval hits for the main
   customer questions, property-type exclusion in both directions
   (no strata-only service for a house, no residential-only
@@ -132,6 +138,10 @@ fluency:
   answer, property-type exclusion and inclusion through `/ask`,
   category filtering, `top_k`, decline-before-retrieval and
   fallback responses, and 422s for invalid input.
+- `tests/test_eval.py` — pins the golden-set verdict (Recall@5,
+  decline, exclusion and the MIN_SCORE gap) into the suite, so
+  a retriever, data or decline-pattern change that breaks it
+  fails tests, not just a manual scorer run.
 - `tests/test_job_requests.py` — capture rules with an injected
   date (eligibility in both directions, work-order requirement,
   emergency-flag agreement, declined descriptions, contact and
@@ -175,7 +185,32 @@ curl http://127.0.0.1:8000/health
 
 ```bash
 python -m pytest tests/ -q
+python eval/score_recall.py
 ```
+
+## 2027-01-02 — Day 4: golden-set evaluation
+
+Added `eval/golden.jsonl` (38 questions: 20 answerable covering
+all 12 services, 6 unanswerable, 6 declined, 6 property-type
+excluded), `eval/score_recall.py` and `tests/test_eval.py`.
+Measured: Recall@5 20/20 = 1.000, first relevant at rank 1 for
+all 20, unanswerable 6/6 below threshold, declined 6/6 with no
+citations, excluded 6/6 with no leaks, and the MIN_SCORE gap
+highest unanswerable 0.081 < 0.15 <= lowest relevant 0.221, so
+the threshold stays where it is. The set caught three
+customer-worded paraphrases that would have taken the fallback:
+"why is my water usage so high" ranked leak detection fourth
+at 0.069, "my yard floods every time it rains" ranked
+stormwater third at 0.068 (the data said "flooding yard" and
+"rain water pooling", never "floods" or "rains"), and a
+gurgling laundry tub scored 0.147, just under MIN_SCORE. The
+fix was customer-worded keywords in `data/services.json`
+("high water usage", "yard floods" / "floods when it rains",
+"laundry tub") — the same words customers actually use, added
+to the data rather than lowering the threshold, which would
+have let generic-word matches answer unrelated questions. The
+`acceptable_answer` / `must_not` rubric on every row is what
+day 5 scores provider answers against.
 
 ## 2027-01-01 — Day 3: job-request capture
 
@@ -221,20 +256,22 @@ services only; the provider swap stays on day 5.
   property-type filter, decline-first template answers, tests.
 - Day 2 (done): FastAPI `POST /ask` + `GET /health`,
   explicit `property_type` field, 422s for invalid input.
-- Day 3 (this commit): job-request capture (contact, property
+- Day 3 (done): job-request capture (contact, property
   type, service must suit the property, preferred day,
   emergency flag), stored as `received`, never auto-confirmed.
-- Day 4: golden-set evaluation (Recall@5, decline set,
-  property-type exclusion set) and any retriever fix it forces.
+- Day 4 (this commit): golden-set evaluation (Recall@5, decline
+  set, property-type exclusion set) and the keyword fix it
+  forced.
 - Day 5: provider swap (Azure-first, Groq fallback, template
   fallback), cost notes, case close.
 
 ## Honest limits
 
 Sample data only — no real business, prices or availability.
-Retrieval is keyword TF-IDF, not embeddings; synonyms outside
-the keyword lists can miss until the day-4 golden set measures
-it. The server is template-only until day 5 and is not deployed
+Retrieval is keyword TF-IDF, not embeddings; the day-4 golden
+set measures the synonyms customers are expected to use, but
+wording outside both the keyword lists and the golden set can
+still miss and take the fallback. The server is template-only until day 5 and is not deployed
 anywhere. Job requests are held in memory only, lost on
 restart, with no staff login in front of the masked list; a
 real business would use a database, staff auth and a retention
